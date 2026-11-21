@@ -2,6 +2,10 @@
 
 v1.55:
 
+Link Redirector: los `.htm`/`.html` asociados a Mighty Tools mostraban el ícono de la app, porque el `DefaultIcon` del ProgId `LGA.MightyTools.URL` apuntaba al exe propio. Ahora usa el ícono de documento del «Default browser» de la herramienta (el `DefaultIcon` del ProgId del navegador, por ejemplo `BraveHTML`; si no tiene, su exe). Se aplica al arrancar la herramienta, al cambiar el Default browser y después de «Make Default»; el registro ya no lo pisa con el de la app. Solo sobre el ProgId de este exe, nunca desde un build ni una corrida automatizada. En mac no cambia nada.
+
+[ Link Redirector - Los .html muestran el icono del navegador elegido ]
+
 Nuke Shortcuts: «Add keyframe» (Ctrl+Shift+D) ponía la key pero con el valor en 0 en un knob que no estaba animado. `toggle_key` leía el valor con `getValueAt` DESPUÉS de `setAnimated()`, y en Nuke un canal recién animado tiene la curva vacía y devuelve 0. Ahora los valores de todos los canales se leen antes de animar. Probado en NukeX 17.0v4 por dev-link (knob colapsado, uno por canal y simple; el segundo toggle borra la key y conserva el valor). El plugin pasa a 1.02 para que la app lo reinstale en `.nuke`.
 
 [ Nuke Shortcuts - Add keyframe ya no pone los valores en 0 ]

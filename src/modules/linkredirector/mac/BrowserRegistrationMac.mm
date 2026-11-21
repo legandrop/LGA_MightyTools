@@ -183,4 +183,13 @@ bool requestSetAsDefault()
     return requestSystemDefaultBrowser();
 }
 
+void applyDocumentIcon(const QString &)
+{
+}
+
+QString documentIconFor(const QString &)
+{
+    return QString();
+}
+
 } // namespace LinkRedirectorBrowserRegistration

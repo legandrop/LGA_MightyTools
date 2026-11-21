@@ -322,6 +322,9 @@ void LinkRedirectorPanel::refreshStatus()
         const QString synced = LinkRedirectorRouting::browserToSyncAsDefault(true, m_pendingPreviousDefaultExe);
         if (!synced.isEmpty()) {
             m_context.setValue(QStringLiteral("defaultBrowser"), synced);
+            if (m_sources.defaultBrowserChanged) {
+                m_sources.defaultBrowserChanged(synced);
+            }
             refreshBrowserFields();
         }
         m_pendingPreviousDefaultExe.clear();
@@ -407,6 +410,9 @@ void LinkRedirectorPanel::chooseBrowser(const QString &settingsKey, LinkRedirect
 {
     // "-" limpia el rol (deja la clave vacia, no la borra: mismo comportamiento que el origen).
     m_context.setValue(settingsKey, exePath);
+    if (settingsKey == QLatin1String("defaultBrowser") && m_sources.defaultBrowserChanged) {
+        m_sources.defaultBrowserChanged(exePath);
+    }
     refreshBrowserField(field, settingsKey);
 }
 

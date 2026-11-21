@@ -58,6 +58,16 @@ void openDefaultAppsSettings();
 // confirmacion (devuelve true si el pedido se disparo).
 bool requestSetAsDefault();
 
+// Icono de los .htm/.html asociados a esta app: el del "Default browser" de la herramienta
+// (`browserExe`), no el de Mighty Tools. Windows: el DefaultIcon del ProgId del navegador (su icono de
+// documento HTML) o, si no tiene, su exe; con `browserExe` vacio vuelve al icono de la app. Solo
+// escribe si el ProgId propio ya existe y apunta a este exe. mac: no-op (el icono de documento lo
+// decide el bundle). 🔴 Escribe el sistema: nunca desde una corrida automatizada.
+void applyDocumentIcon(const QString &browserExe);
+// Referencia de icono ("ruta",indice) que applyDocumentIcon escribiria para `browserExe` (Windows);
+// vacio en mac. Pura lectura del registro, la usa el self-test.
+QString documentIconFor(const QString &browserExe);
+
 } // namespace LinkRedirectorBrowserRegistration
 
 #endif // MIGHTYTOOLS_LINKREDIRECTOR_BROWSERREGISTRATION_H

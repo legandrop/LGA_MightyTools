@@ -25,6 +25,7 @@ void LinkRedirectorModule::start()
     if (!LinkRedirectorBrowserRegistration::registerAsBrowser(&error)) {
         qWarning() << "[linkRedirector] No se pudo registrar como navegador candidato:" << error;
     }
+    LinkRedirectorBrowserRegistration::applyDocumentIcon(context().value(QStringLiteral("defaultBrowser")).toString());
 }
 
 void LinkRedirectorModule::stop()
@@ -62,7 +63,17 @@ QWidget *LinkRedirectorModule::createPanel(QWidget *parent)
         sources.exePathForHandlerId = [](const QString &handlerId) {
             return LinkRedirectorBrowserRegistration::exePathForHandlerId(handlerId);
         };
-        sources.requestSetAsDefault = []() { LinkRedirectorBrowserRegistration::requestSetAsDefault(); };
+        sources.requestSetAsDefault = [this]() {
+            LinkRedirectorBrowserRegistration::requestSetAsDefault();
+            if (context().persistentRegistrationAllowed()) {
+                LinkRedirectorBrowserRegistration::applyDocumentIcon(context().value(QStringLiteral("defaultBrowser")).toString());
+            }
+        };
+        sources.defaultBrowserChanged = [this](const QString &exePath) {
+            if (context().persistentRegistrationAllowed()) {
+                LinkRedirectorBrowserRegistration::applyDocumentIcon(exePath);
+            }
+        };
     }
     return new LinkRedirectorPanel(context(), std::move(sources), parent);
 }

@@ -34,6 +34,9 @@ struct LinkRedirectorPanelSources
     // Registra y pide ser el navegador por defecto (Windows: abre el panel del sistema; mac: pide por
     // API). No hace nada visible en captura.
     std::function<void()> requestSetAsDefault;
+    // Cambio el "Default browser" de la herramienta: el icono de los .html pasa a ser el suyo. Vacio
+    // en captura.
+    std::function<void(const QString &exePath)> defaultBrowserChanged;
 };
 
 // Panel de Settings de Link Redirector (etapa 2): tarjeta de estado + "Make Default", combos

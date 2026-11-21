@@ -95,7 +95,11 @@ bool registerAsBrowser(QString *error)
     ok &= RegistryHelper::writeString(hk, appSub, QStringLiteral("ApplicationDescription"),
                                       QStringLiteral("Opens each link in the right browser."));
     ok &= RegistryHelper::writeString(hk, appSub, QStringLiteral("ApplicationIcon"), iconRef());
-    ok &= RegistryHelper::writeString(hk, kClasses + QLatin1String("\\DefaultIcon"), QString(), iconRef());
+    // El icono de los .html es el del Default browser de la herramienta (applyDocumentIcon): no se pisa
+    // si ya hay uno; el de la app queda solo hasta que se aplique el del navegador.
+    if (RegistryHelper::readString(hk, kClasses + QLatin1String("\\DefaultIcon")).isEmpty()) {
+        ok &= RegistryHelper::writeString(hk, kClasses + QLatin1String("\\DefaultIcon"), QString(), iconRef());
+    }
     ok &= RegistryHelper::writeString(hk, kClasses + QLatin1String("\\shell\\open\\command"), QString(), openCommand());
 
     // ----- RegisteredApplications -----
@@ -217,6 +221,52 @@ void openDefaultAppsSettings()
         // Fallback: pagina generica de Apps predeterminadas.
         qWarning() << "[linkRedirector] Deep link especifico de Apps predeterminadas fallo, abriendo pagina generica.";
         ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
+    }
+}
+
+QString documentIconFor(const QString &browserExe)
+{
+    if (browserExe.isEmpty()) {
+        return iconRef();
+    }
+    // El ProgId del navegador (BraveHTML, ChromeHTML...) trae su propio icono de documento HTML.
+    // Se busca en HKCU\Software\Classes y despues en HKLM, igual que la vista combinada de HKCR.
+    for (const DetectedBrowser &browser : LinkRedirectorBrowsers::installedBrowsersRaw()) {
+        if (browser.exePath.compare(QDir::fromNativeSeparators(browserExe), Qt::CaseInsensitive) != 0
+            || browser.handlerId.isEmpty() || isOwnHandlerId(browser.handlerId)) {
+            continue;
+        }
+        const QString key = QStringLiteral("Software\\Classes\\") + browser.handlerId + QStringLiteral("\\DefaultIcon");
+        QString icon = RegistryHelper::readString(HKEY_CURRENT_USER, key);
+        if (icon.isEmpty()) {
+            icon = RegistryHelper::readString(HKEY_LOCAL_MACHINE, key);
+        }
+        if (!icon.isEmpty()) {
+            return icon;
+        }
+        break;
+    }
+    return QLatin1String("\"") + QDir::toNativeSeparators(browserExe) + QLatin1String("\",0");
+}
+
+void applyDocumentIcon(const QString &browserExe)
+{
+    const HKEY hk = HKEY_CURRENT_USER;
+    // Solo sobre el ProgId propio y de ESTE exe (otra copia usa el mismo nombre de clave).
+    if (!RegistryHelper::commandPointsTo(
+            RegistryHelper::readString(hk, kClasses + QLatin1String("\\shell\\open\\command")), exePath())) {
+        return;
+    }
+    const QString icon = documentIconFor(browserExe);
+    const QString key = kClasses + QLatin1String("\\DefaultIcon");
+    if (RegistryHelper::readString(hk, key) == icon) {
+        return;
+    }
+    if (RegistryHelper::writeString(hk, key, QString(), icon)) {
+        RegistryHelper::notifyAssociationsChanged();
+        qInfo() << "[linkRedirector] Icono de los .html:" << icon;
+    } else {
+        qWarning() << "[linkRedirector] No se pudo escribir el icono de los .html.";
     }
 }
 
