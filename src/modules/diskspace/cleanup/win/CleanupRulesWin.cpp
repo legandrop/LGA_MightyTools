@@ -285,6 +285,9 @@ QList<Cleanup::Category> systemCategories(const Context &context)
     machines.title = I18n::tr("Virtual machine images");
     machines.caption = I18n::tr("Kept by desktop apps, one copy per profile. The app downloads the image again; what its sessions saved inside is lost.");
     for (const QString &dir : appDataDirs(context)) {
+        if (context.cancelled()) {
+            return {};
+        }
         if (!isChromiumDataDir(dir)) {
             continue;
         }
@@ -399,7 +402,7 @@ QList<Cleanup::Category> systemCategories(const Context &context)
                 QStringLiteral("Codex"));
         categories.append(sessions);
     }
-    if (!b.systemRoot.isEmpty() && DeleteGuard::isInside(b.systemRoot, context.volumeRoot)) {
+    if (!context.cancelled() && !b.systemRoot.isEmpty() && DeleteGuard::isInside(b.systemRoot, context.volumeRoot)) {
         const Cleanup::Category installers = orphanedInstallers(context);
         if (!installers.id.isEmpty()) {
             categories.append(installers);

@@ -9,6 +9,7 @@
 #include <QString>
 #include <QVariantMap>
 
+#include <atomic>
 #include <functional>
 
 class ScanEngine;
@@ -47,6 +48,9 @@ struct Context
     QString volumeRoot; ///< real ("C:\")
     QList<Cleanup::FolderRule> folderRules;
     Sources sources;
+    // Levantada, build() y refresh() terminan cuanto antes y su resultado no sirve.
+    const std::atomic<bool> *cancel = nullptr;
+    bool cancelled() const { return cancel && cancel->load(); }
 };
 
 // Las categorias con sus items, sin medir: lo que no depende del escaneo. Lee el disco (existencia y
@@ -56,6 +60,8 @@ QList<Cleanup::Category> build(const Context &context);
 // Con el escaneo completo: suma los items que salen del arbol (reglas de carpetas del usuario, carpetas
 // marcadas como cache), mide todos y marca los que tienen su programa corriendo. Conserva lo tildado
 // de `previous` (por categoria y ruta); lo nuevo arranca tildado solo si es del grupo seguro.
+// Lleva un segundo o mas (lee la carpeta temporal, la Papelera, los instaladores): corre fuera del hilo de la
+// UI. Lee el arbol SIN el candado: el motor tiene que estar quieto y nadie puede tocar el arbol mientras tanto.
 QList<Cleanup::Category> refresh(const Context &context, ScanEngine &engine, const QList<Cleanup::Category> &previous);
 
 // ---- Piezas, expuestas para el self-test y para las reglas de cada plataforma.

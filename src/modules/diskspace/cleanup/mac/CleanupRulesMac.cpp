@@ -36,8 +36,9 @@ QString join(const QString &dir, const QString &name)
 }
 
 // Lo que el escaneo no mira sin acceso total al disco (SystemPaths::scanExclusions). Se vuelve a pedir en
-// cada armado de las reglas: el permiso puede llegar con la app abierta.
-QStringList g_exclusions;
+// cada armado de las reglas: el permiso puede llegar con la app abierta. Una por hilo: el armado del arranque de un
+// escaneo y el del cierre pueden correr a la vez.
+thread_local QStringList g_exclusions;
 
 bool excluded(const QString &path)
 {
@@ -293,6 +294,9 @@ QList<Cleanup::Category> systemCategories(const Context &context)
     machines.title = I18n::tr("Virtual machine images");
     machines.caption = I18n::tr("Kept by desktop apps, one copy per profile. The app downloads the image again; what its sessions saved inside is lost.");
     for (const QString &name : subDirs(b.appSupport)) {
+        if (context.cancelled()) {
+            return {};
+        }
         const QString dir = join(b.appSupport, name);
         if (!isChromiumDataDir(dir)) {
             continue;

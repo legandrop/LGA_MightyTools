@@ -456,6 +456,7 @@ const QHash<QString, QString> &spanishTable()
         E("column|% so far", "% hasta ahora"),
         E("Stopped · %1 files", "Detenido · %1 archivos"),
         E("Updating…", "Actualizando…"),
+        E("Preparing the results…", "Preparando los resultados…"),
         E("Show in Explorer", "Mostrar en Explorer"),
         E("Move to Recycle Bin", "Mover a la Papelera"),
         E("Show in Finder", "Mostrar en el Finder"),

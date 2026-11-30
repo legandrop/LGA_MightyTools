@@ -13,6 +13,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSet>
+#include <QStringList>
 
 #include <algorithm>
 
@@ -63,6 +65,31 @@ void collect(const ScanTree &tree, quint32 index, ScanSnapshot &snapshot)
     }
 }
 
+// Con que se comparan las rutas: limpia y, donde el disco no distingue mayusculas, sin ellas.
+QString pathKey(const QString &path)
+{
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    return DeleteGuard::clean(path).toCaseFolded();
+#else
+    return DeleteGuard::clean(path);
+#endif
+}
+
+// La clave de la carpeta que contiene a esa (la raiz conserva su separador); vacia si es la raiz.
+QString parentKey(const QString &key)
+{
+#ifdef Q_OS_WIN
+    constexpr qsizetype rootLength = 3; // "c:" y su separador
+#else
+    constexpr qsizetype rootLength = 1;
+#endif
+    if (key.size() <= rootLength) {
+        return QString();
+    }
+    const qsizetype cut = key.lastIndexOf(QDir::separator());
+    return cut < 0 ? QString() : key.left(qMax(cut, rootLength));
+}
+
 } // namespace
 
 ScanSnapshot ScanSnapshot::fromTree(const ScanTree &tree, qint64 usedBytes, const QDateTime &now)
@@ -100,18 +127,23 @@ QList<ScanSnapshot::Change> ScanSnapshot::diff(const ScanSnapshot &before, const
     for (auto it = before.dirs.constBegin(); it != before.dirs.constEnd(); ++it) {
         consider(it.key());
     }
-    // Una madre se saca si una hija suya, en la lista, explica casi todo su cambio.
+    // Una madre se saca si una hija suya, en la lista, explica casi todo su cambio. Cada carpeta le anota a
+    // todas las que la contienen lo que crecio o lo que bajo: compararlas de a pares, con miles de cambios,
+    // trababa la ventana varios segundos.
+    QHash<QString, qint64> grewInside;   ///< clave -> lo que mas crecio adentro
+    QHash<QString, qint64> shrankInside; ///< clave -> lo que mas bajo adentro
+    for (const Change &change : candidates) {
+        QHash<QString, qint64> &largest = change.delta > 0 ? grewInside : shrankInside;
+        for (QString up = parentKey(pathKey(change.path)); !up.isEmpty(); up = parentKey(up)) {
+            qint64 &value = largest[up];
+            value = qMax(value, qAbs(change.delta));
+        }
+    }
     QList<Change> result;
     for (const Change &change : candidates) {
-        bool explained = false;
-        for (const Change &other : candidates) {
-            if (other.path.size() > change.path.size() && DeleteGuard::isInside(other.path, change.path)
-                && (other.delta > 0) == (change.delta > 0) && double(qAbs(other.delta)) >= 0.8 * double(qAbs(change.delta))) {
-                explained = true;
-                break;
-            }
-        }
-        if (!explained) {
+        const QHash<QString, qint64> &largest = change.delta > 0 ? grewInside : shrankInside;
+        const auto inside = largest.constFind(pathKey(change.path));
+        if (inside == largest.constEnd() || double(inside.value()) < 0.8 * double(qAbs(change.delta))) {
             result.append(change);
         }
     }
@@ -126,41 +158,54 @@ QList<ScanSnapshot::Change> ScanSnapshot::diff(const ScanSnapshot &before, const
 
 QList<ScanSnapshot::Zone> ScanSnapshot::zones(const QList<Change> &changes)
 {
-    QList<Zone> result;
+    // De cada carpeta se sube por sus madres una sola vez (nunca se comparan de a pares): asi se sabe cual
+    // es la mas alta de la lista que la contiene (su zona) y cuales tienen otra adentro.
+    QSet<QString> listed;
+    QStringList keys;
     for (const Change &change : changes) {
-        bool hasParent = false;
-        for (const Change &other : changes) {
-            if (DeleteGuard::isInside(change.path, other.path)) {
-                hasParent = true;
-                break;
+        keys.append(pathKey(change.path));
+        listed.insert(keys.last());
+    }
+    QSet<QString> withChild;
+    QStringList tops; ///< la clave de su zona; vacia si la zona es ella
+    for (const QString &key : keys) {
+        QString top;
+        for (QString up = parentKey(key); !up.isEmpty(); up = parentKey(up)) {
+            if (listed.contains(up)) {
+                withChild.insert(up);
+                top = up;
             }
         }
-        if (hasParent) {
+        tops.append(top);
+    }
+    QList<Zone> result;
+    QHash<QString, QList<int>> zonesOf;
+    for (int i = 0; i < changes.size(); ++i) {
+        if (tops.at(i).isEmpty()) {
+            zonesOf[keys.at(i)].append(int(result.size()));
+            Zone zone;
+            zone.top = changes.at(i);
+            result.append(zone);
+        }
+    }
+    // Adentro, solo las mas profundas: una que tiene otra de la lista adentro ya esta explicada por ella y
+    // por el resto de la zona.
+    for (int i = 0; i < changes.size(); ++i) {
+        if (tops.at(i).isEmpty() || withChild.contains(keys.at(i))) {
             continue;
         }
-        Zone zone;
-        zone.top = change;
-        // Adentro, solo las mas profundas: una que tiene otra de la lista adentro ya esta explicada por ella
-        // y por el resto de la zona.
-        qint64 explained = 0;
-        for (const Change &inner : changes) {
-            if (!DeleteGuard::isInside(inner.path, change.path)) {
-                continue;
-            }
-            bool hasChild = false;
-            for (const Change &other : changes) {
-                if (DeleteGuard::isInside(other.path, inner.path)) {
-                    hasChild = true;
-                    break;
-                }
-            }
-            if (!hasChild) {
-                zone.leaves.append(inner);
-                explained += inner.delta;
-            }
+        for (const int index : zonesOf.value(tops.at(i))) {
+            result[index].leaves.append(changes.at(i));
         }
-        zone.rest = zone.leaves.isEmpty() ? 0 : change.delta - explained;
-        result.append(zone);
+    }
+    for (Zone &zone : result) {
+        if (zone.leaves.isEmpty()) {
+            continue;
+        }
+        zone.rest = zone.top.delta;
+        for (const Change &leaf : zone.leaves) {
+            zone.rest -= leaf.delta;
+        }
     }
     return result;
 }

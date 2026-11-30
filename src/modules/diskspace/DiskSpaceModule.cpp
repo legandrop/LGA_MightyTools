@@ -489,11 +489,8 @@ void DiskSpaceModule::stop()
     m_pendingReminders.clear();
     delete m_reminder.data();
     // La ventana de limpieza se va con la herramienta. Sus hilos no se esperan (terminan solos apenas
-    // vuelve la llamada del sistema en curso); se les da un momento para que lo normal sea salir en cero.
-    if (m_cleanup) {
-        delete m_cleanup.data();
-        CleanupThreads::waitForNone(400);
-    }
+    // vuelve la llamada del sistema en curso): esperarlos congelaria la app. Al salir de la app los espera main().
+    delete m_cleanup.data();
 }
 
 void DiskSpaceModule::openCleanup(const QString &root, int tab)

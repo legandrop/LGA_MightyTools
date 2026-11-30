@@ -238,6 +238,7 @@ set(HEADERS
     src/modules/diskspace/DiskSpace.h
     src/modules/diskspace/DiskSpaceModule.h
     src/modules/diskspace/DiskState.h
+    src/modules/diskspace/cleanup/BackgroundTask.h
     src/modules/diskspace/cleanup/CleanupJob.h
     src/modules/diskspace/cleanup/CleanupDialogs.h
     src/modules/diskspace/cleanup/CleanupExport.h

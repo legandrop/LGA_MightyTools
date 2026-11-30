@@ -8,6 +8,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <atomic>
 #include <memory>
 
 // El borrado: un hilo propio que ejecuta una lista de pedidos, uno por uno, y deja el resultado de
@@ -90,8 +91,9 @@ public:
     // Todo lo que cuelga de una carpeta (sin seguir enlaces ni entrar en carpetas de nube sin bajar).
     static Measure measureTree(const QString &dir);
     // Los hijos directos con `minAgeDays` o mas de antiguedad (lo mas nuevo entre creacion y
-    // modificacion, de todo lo que tienen adentro).
-    static Measure measureOldChildren(const QString &dir, int minAgeDays, qint64 nowSecs);
+    // modificacion, de todo lo que tienen adentro). Con `cancel` levantada corta y lo medido no sirve.
+    static Measure measureOldChildren(const QString &dir, int minAgeDays, qint64 nowSecs,
+                                      const std::atomic<bool> *cancel = nullptr);
 
 private:
     struct Shared;

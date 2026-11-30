@@ -13,10 +13,14 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QRandomGenerator>
 #include <QTemporaryDir>
 #include <QThread>
+
+#include <algorithm>
 
 #ifdef Q_OS_MACOS
 #include <sys/attr.h>
@@ -670,6 +674,101 @@ void selfTestSandbox(const Check &check)
     check(zones.size() == 2 && leafPaths == QStringList({at("Z/P/a"), at("Z/P/b"), at("Z/q")}) && z.rest == 5500 * mb
               && zoneAt(at("Zq")).leaves.isEmpty() && zoneAt(at("Zq")).rest == 0,
           QStringLiteral("zonas: cada carpeta una sola vez, sin intermedias, y el resto suma el cambio de la zona (%1 zonas)").arg(zones.size()));
+    // Cientos de carpetas al azar (con mayusculas distintas y nombres que son prefijo de otros): lo mismo que
+    // da la definicion, comparando de a pares. En el disco de verdad son miles, y de a pares trababa la ventana.
+    {
+        QRandomGenerator random(1130);
+        int mismatches = 0;
+        for (int round = 0; round < 20; ++round) {
+            ScanSnapshot old;
+            ScanSnapshot now;
+            for (int i = 0; i < 160; ++i) {
+                QString path;
+                const int depth = 1 + int(random.bounded(5));
+                for (int level = 0; level < depth; ++level) {
+                    static const char *names[] = {"a", "ab", "B", "b", "a.b", "C c"};
+                    path += (level ? QStringLiteral("/") : QString()) + QLatin1String(names[random.bounded(6)]);
+                }
+                const QString full = at(path.toLatin1().constData());
+                old.dirs.insert(full, qint64(random.bounded(1000)) * mb);
+                now.dirs.insert(full, qint64(random.bounded(1000)) * mb);
+            }
+            const qint64 minDelta = 100 * mb;
+            QList<ScanSnapshot::Change> all;
+            for (auto it = now.dirs.constBegin(); it != now.dirs.constEnd(); ++it) {
+                const qint64 delta = it.value() - old.dirs.value(it.key());
+                if (qAbs(delta) >= minDelta) {
+                    all.append({it.key(), delta, it.value()});
+                }
+            }
+            QStringList expected;
+            for (const ScanSnapshot::Change &change : all) {
+                const bool explained = std::any_of(all.cbegin(), all.cend(), [&change](const ScanSnapshot::Change &other) {
+                    return DeleteGuard::isInside(other.path, change.path) && (other.delta > 0) == (change.delta > 0)
+                           && double(qAbs(other.delta)) >= 0.8 * double(qAbs(change.delta));
+                });
+                if (!explained) {
+                    expected.append(change.path);
+                }
+            }
+            const QList<ScanSnapshot::Change> got = ScanSnapshot::diff(old, now, minDelta);
+            QStringList gotPaths;
+            for (const ScanSnapshot::Change &change : got) {
+                gotPaths.append(change.path);
+            }
+            expected.sort();
+            gotPaths.sort();
+            mismatches += expected == gotPaths ? 0 : 1;
+
+            const auto contains = [&got](const QString &outer) {
+                return std::any_of(got.cbegin(), got.cend(), [&outer](const ScanSnapshot::Change &c) { return DeleteGuard::isInside(c.path, outer); });
+            };
+            QStringList expectedZones;
+            for (const ScanSnapshot::Change &top : got) {
+                const bool nestedInOther = std::any_of(got.cbegin(), got.cend(), [&top](const ScanSnapshot::Change &c) {
+                    return DeleteGuard::isInside(top.path, c.path);
+                });
+                if (nestedInOther) {
+                    continue;
+                }
+                QString line = top.path;
+                qint64 rest = top.delta;
+                bool any = false;
+                for (const ScanSnapshot::Change &inner : got) {
+                    if (DeleteGuard::isInside(inner.path, top.path) && !contains(inner.path)) {
+                        line += QLatin1Char('|') + inner.path;
+                        rest -= inner.delta;
+                        any = true;
+                    }
+                }
+                expectedZones.append(line + QLatin1Char('=') + QString::number(any ? rest : 0));
+            }
+            QStringList gotZones;
+            for (const ScanSnapshot::Zone &zone : ScanSnapshot::zones(got)) {
+                QString line = zone.top.path;
+                for (const ScanSnapshot::Change &leaf : zone.leaves) {
+                    line += QLatin1Char('|') + leaf.path;
+                }
+                gotZones.append(line + QLatin1Char('=') + QString::number(zone.rest));
+            }
+            mismatches += expectedZones == gotZones ? 0 : 1;
+        }
+        check(mismatches == 0, QStringLiteral("resumen y zonas: igual que comparando de a pares, en 20 discos al azar (%1 distintos)").arg(mismatches));
+    }
+    // Un disco grande: 30.000 carpetas cambiadas en menos de 2 s (de a pares eran minutos).
+    {
+        ScanSnapshot empty;
+        ScanSnapshot big;
+        for (int i = 0; i < 30000; ++i) {
+            big.dirs.insert(at(QStringLiteral("Users/lega/Projects/p%1/s%2/d%3").arg(i / 900).arg(i / 30).arg(i).toLatin1().constData()), (100 + i % 900) * mb);
+        }
+        QElapsedTimer timer;
+        timer.start();
+        const QList<ScanSnapshot::Change> many = ScanSnapshot::diff(empty, big, 100 * mb);
+        const int zoneCount = int(ScanSnapshot::zones(many).size());
+        check(many.size() == 30000 && zoneCount == 30000 && timer.elapsed() < 2000,
+              QStringLiteral("resumen y zonas: 30.000 cambios sin compararlos de a pares (%1 ms)").arg(timer.elapsed()));
+    }
     const QString store = sandbox + sep + QStringLiteral("scans");
     check(!ScanSnapshot::store(before) && ScanSnapshot::store(before, true, store) && ScanSnapshot::store(after, true, store),
           QStringLiteral("resumen: en una corrida automatizada no se escribe en los ajustes del usuario; en la carpeta de prueba, si"));

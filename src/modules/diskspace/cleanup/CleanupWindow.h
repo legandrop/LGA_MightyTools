@@ -2,6 +2,7 @@
 #define MIGHTYTOOLS_CLEANUPWINDOW_H
 
 #include "modules/diskspace/DiskSpace.h"
+#include "modules/diskspace/cleanup/BackgroundTask.h"
 #include "modules/diskspace/cleanup/CleanupJob.h"
 #include "modules/diskspace/cleanup/CleanupModel.h"
 #include "modules/diskspace/cleanup/DeleteGuard.h"
@@ -13,6 +14,8 @@
 #include <QList>
 #include <QSet>
 #include <QWidget>
+
+#include <memory>
 
 class CleanupPane;
 class DiskState;
@@ -98,6 +101,8 @@ public:
     bool isDeleting() const;
 
     // ---- QA
+    // Escaneando, armando los resultados o borrando (--ui-probe cleanup-freeze).
+    bool isBusy() const { return busy(); }
     static QStringList fixtureStates();
     // Captura: la franja de acceso total al disco a la vista (macOS, D-43).
     void showAccessStripForCapture();
@@ -142,12 +147,41 @@ private:
         ScanEngine::TopFile file;
         QString dirPath;
     };
+    // Lo que se arma al arrancar un escaneo (en su hilo): las categorias sin medir y los archivos de la raiz.
+    struct StartResult
+    {
+        bool ok = false; ///< llego al final
+        QList<Cleanup::Category> categories;
+        ScanEngine::FileListing listing;
+    };
+    // Lo que se arma con el disco ya leido (en su hilo): todo lo que muestran las cuatro pestanas.
+    struct FinishResult
+    {
+        bool ok = false; ///< llego al final
+        QDateTime when;
+        ScanSnapshot snapshot; ///< este y los tres que siguen, solo de un escaneo completo
+        ScanSnapshot baseline;
+        QList<ScanSnapshot> baselines;
+        QList<ScanSnapshot::Change> changes;
+        QList<FileRow> fileRows;
+        QHash<ScanTree::Index, ScanEngine::FileListing> listings;
+        QList<ScanTree::Index> gone; ///< desplegadas que ya no existen
+        QList<Cleanup::Category> categories;
+    };
 
     void buildUi();
     void startScan();
     void stopScan();
     void poll();
+    void applyScanStart();
     void onScanFinished();
+    // El disco ya se leyo: el resto (comparar, medir las reglas) corre en un hilo, y applyFinish lo muestra.
+    void startFinish();
+    void applyFinish();
+    void showScanResult();
+    void openPending();
+    static QList<FileRow> topFileRows(ScanEngine &engine);
+    static QList<ScanSnapshot::Change> changesBetween(const ScanSnapshot &baseline, const ScanSnapshot &snapshot);
     void onJobFinished();
 
     void refreshHeader();
@@ -157,7 +191,8 @@ private:
     void refreshFiles();
     void refreshChanges();
     void refreshCategories();
-    // Vuelve a armar y a medir las reglas contra el arbol (con el escaneo completo).
+    // Vuelve a armar y a medir las reglas contra el arbol (con el escaneo completo). No espera: queda ocupada
+    // ("Updating…") hasta applyFinish.
     void remeasure();
     void reloadDrive();
 
@@ -169,8 +204,8 @@ private:
     void restoreSize();
     void showDriveMenu();
     void showCompareMenu();
-    // Compara el escaneo recien hecho contra ese resumen (vacio: nada con que comparar).
-    void applyBaseline(const ScanSnapshot &baseline);
+    // El escaneo recien hecho, comparado contra ese resumen (vacio: nada con que comparar).
+    void setBaseline(const ScanSnapshot &baseline, const QList<ScanSnapshot::Change> &changes);
     void setFolderColumns(bool scanning);
     void toggleFolder(const QString &rowId);
     QList<Picked> pickedItems() const;
@@ -200,7 +235,13 @@ private:
     bool m_driveKnown = false;
     DeleteGuard m_guard;
 
-    ScanEngine m_engine;
+    // Compartido con el hilo del cierre: cerrar la ventana no espera a que termine de leer el arbol.
+    std::shared_ptr<ScanEngine> m_engine;
+    BackgroundTask<StartResult> m_start;
+    BackgroundTask<FinishResult> m_finish;
+    bool m_rulesChanged = false; ///< se agrego una regla con el cierre en curso: se mide de nuevo al terminar
+    QString m_pendingRoot;       ///< otro disco pedido con el cierre en curso: se abre al terminar
+    int m_pendingTab = 0;
     CleanupJob m_job;
     QTimer *m_poll = nullptr;
     ScanState m_scanState = ScanState::Idle;

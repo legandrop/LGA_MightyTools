@@ -52,6 +52,7 @@ public:
     {
         bool running = false;
         bool complete = false; ///< la raiz y todo su subarbol estan leidos
+        bool cancelled = false; ///< se corto (aunque el arbol haya llegado a completarse)
         quint64 files = 0;
         quint32 dirs = 0;
         quint64 bytes = 0;

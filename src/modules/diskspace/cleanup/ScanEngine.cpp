@@ -371,6 +371,7 @@ ScanEngine::Progress ScanEngine::progress() const
     Shared &s = *m_shared;
     Progress p;
     p.running = isRunning();
+    p.cancelled = s.cancel.load();
     {
         std::lock_guard<std::mutex> lock(s.treeMutex);
         if (!s.tree.isEmpty()) {

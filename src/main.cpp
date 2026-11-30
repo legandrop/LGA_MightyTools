@@ -23,6 +23,7 @@
 #include "modules/openinnukex/win/OldClientMigration.h"
 #include "platform/AdminWindowHelper.h"
 #endif
+#include "modules/diskspace/cleanup/ScanEngine.h"
 #include "platform/AutoStart.h"
 #include "platform/ComApartment.h"
 #include "platform/ScreenInfo.h"
@@ -42,6 +43,8 @@
 #include <QFileOpenEvent>
 #include <QIcon>
 #include <QLockFile>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QSystemTrayIcon>
 #include <QTextStream>
 #include <QTimer>
@@ -78,6 +81,9 @@ void fileMessageHandler(QtMsgType, const QMessageLogContext &, const QString &ms
     if (!opened) {
         return;
     }
+    // Los mensajes llegan de varios hilos, y un QFile no se puede usar de a dos. Tampoco se destruye.
+    static QMutex *const writing = new QMutex;
+    const QMutexLocker locker(writing);
     QTextStream out(logFile);
     out << QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz")) << ' ' << msg << '\n';
     out.flush();
@@ -346,6 +352,13 @@ int main(int argc, char *argv[])
         g_startupScreenArea = ScreenInfo::primaryAvailableSize();
         UiScale::applyBeforeApp(UiScale::fitLevel(UiScale::readSavedLevel(), g_startupScreenArea));
     }
+    // Va antes que la QApplication para destruirse despues de ella: con las ventanas ya cerradas, les da tiempo a
+    // terminar a los hilos de Disk Space (cortan enseguida). Si no, los objetos estaticos de la app se destruirian
+    // mientras un hilo los usa. Con un disco que no contesta, no espera mas que esto.
+    struct CleanupThreadsAtExit
+    {
+        ~CleanupThreadsAtExit() { CleanupThreads::waitForNone(3000); }
+    } cleanupThreadsAtExit;
     QApplication app(argc, argv);
     setNames();
     UiScale::clearEnvironmentAfterApp();

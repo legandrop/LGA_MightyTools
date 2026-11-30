@@ -43,6 +43,7 @@
 #include <QCursor>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QEnterEvent>
 #include <QFileInfo>
 #include <QFontInfo>
@@ -77,6 +78,7 @@
 
 #include <climits>
 #include <cstdio>
+#include <functional>
 
 // Modelo: src/qa/UiShot.cpp de LGA_FolderSwitch (que viene de LGA_VideoDownloader). Nunca se llama
 // show() sobre una ventana de nivel superior (WA_DontShowOnScreen + render), asi que no aparece nada
@@ -1188,6 +1190,92 @@ int runTooltipProbe()
           QStringLiteral("la ventana del tooltip es transparente al mouse"));
 
     fprintf(stdout, "%s: %d fallas\n", failures == 0 ? "tooltip-hover ok" : "tooltip-hover FALLO", failures);
+    return failures == 0 ? 0 : 1;
+}
+
+// --ui-probe cleanup-freeze <raiz>: la ventana de Disk Space DE VERDAD escanea ese volumen (solo lectura: en
+// una corrida automatizada no se guarda el resumen ni se borra nada) y se mide la pausa mas larga del hilo de
+// la UI, en cada pestana y al ordenar las listas con el resultado. Con un disco lleno, ninguna pasa de 300 ms.
+int runCleanupFreezeProbe(const QStringList &args)
+{
+    const QString root = args.value(args.indexOf(QStringLiteral("--ui-probe")) + 2);
+    if (root.isEmpty() || !QDir(root).exists()) {
+        fprintf(stderr, "uso: --ui-probe cleanup-freeze <raiz>\n");
+        return 2;
+    }
+    constexpr qint64 kMaxGapMs = 300;
+    int failures = 0;
+    DiskState state(nullptr);
+    QElapsedTimer total;
+    QElapsedTimer beat;
+    qint64 worst = 0;
+    qint64 worstAt = 0;
+    QTimer heart;
+    heart.setInterval(5);
+    QObject::connect(&heart, &QTimer::timeout, [&]() {
+        const qint64 gap = beat.restart();
+        if (gap > worst) {
+            worst = gap;
+            worstAt = total.elapsed();
+        }
+    });
+    // Corre `action` con el latido andando y despues espera a `done`.
+    const auto measure = [&](const QString &what, const std::function<void()> &action, const std::function<bool()> &done) {
+        worst = 0;
+        total.start();
+        beat.start();
+        heart.start();
+        QTimer::singleShot(0, &heart, action);
+        do {
+            QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+        } while (total.elapsed() < 200 || (!done() && total.elapsed() < 240000));
+        heart.stop();
+        if (beat.elapsed() > worst) { // la pausa en la que se quedo el ultimo latido tambien cuenta
+            worst = beat.elapsed();
+            worstAt = total.elapsed();
+        }
+        const bool ok = done() && worst <= kMaxGapMs;
+        failures += ok ? 0 : 1;
+        fprintf(stdout, "%s %s: %lld ms en total, pausa mas larga %lld ms (a los %lld ms)\n", ok ? "ok  " : "FAIL", qPrintable(what),
+                static_cast<long long>(total.elapsed()), static_cast<long long>(worst), static_cast<long long>(worstAt));
+        fflush(stdout);
+    };
+    const auto idle = []() { return true; };
+    auto *window = new CleanupWindow(&state, nullptr, false);
+    const auto ready = [&]() { return !window->isBusy(); };
+    measure(QStringLiteral("abrir y escanear, en What changed"), [&]() { window->openOn(root, CleanupWindow::Changes); }, ready);
+    for (const CleanupWindow::Tab tab : {CleanupWindow::Changes, CleanupWindow::Files, CleanupWindow::Folders}) {
+        for (const int column : {SizeListView::kNameColumn, 0}) {
+            measure(QStringLiteral("ordenar la pestana %1 por la columna %2").arg(tab).arg(column), [&]() { window->sortList(tab, column); }, idle);
+        }
+    }
+    measure(QStringLiteral("cerrar la ventana"), [&]() { delete window; }, idle);
+    window = new CleanupWindow(&state, nullptr, false);
+    measure(QStringLiteral("abrir y escanear, en Folders"), [&]() { window->openOn(root, CleanupWindow::Folders); }, ready);
+    measure(QStringLiteral("volver a abrir en Clean up"), [&]() { window->openOn(root, CleanupWindow::CleanUp); }, idle);
+    delete window;
+    // Cerrarla en cualquier momento (con una raiz chica, los hilos del arranque y del cierre siguen corriendo):
+    // nadie los espera y terminan solos.
+    for (const int after : {0, 30, 300, 700, 1200}) {
+        window = new CleanupWindow(&state, nullptr, false);
+        window->openOn(root, CleanupWindow::Folders);
+        QElapsedTimer wait;
+        wait.start();
+        while (wait.elapsed() < after) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+        wait.start();
+        const bool working = window->isBusy();
+        delete window;
+        const qint64 closing = wait.elapsed();
+        const bool none = CleanupThreads::waitForNone(15000);
+        const bool ok = none && closing <= kMaxGapMs;
+        failures += ok ? 0 : 1;
+        fprintf(stdout, "%s cerrarla a los %d ms (%s): %lld ms, y sus hilos terminan (%d vivos)\n", ok ? "ok  " : "FAIL", after,
+                working ? "trabajando" : "lista", static_cast<long long>(closing), CleanupThreads::alive());
+    }
+    fprintf(stdout, "%s: %d fallas\n", failures == 0 ? "cleanup-freeze ok" : "cleanup-freeze FALLO", failures);
     return failures == 0 ? 0 : 1;
 }
 
@@ -3068,6 +3156,9 @@ int runUiProbe(const QStringList &args)
     }
     if (probe == QLatin1String("tray-icon")) {
         return runTrayIconProbe();
+    }
+    if (probe == QLatin1String("cleanup-freeze")) {
+        return runCleanupFreezeProbe(args);
     }
     if (probe == QLatin1String("cleanup-sort")) {
         return runCleanupSortProbe();

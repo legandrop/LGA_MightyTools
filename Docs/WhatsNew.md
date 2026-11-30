@@ -13,6 +13,8 @@ en_from: "1.53"
 ## Unreleased
 
 ## v1.55
+- [fixed] La ventana de Disk Space ya no se queda congelada unos segundos al terminar el escaneo ni al ordenar What changed.
+  en: The Disk Space window no longer freezes for a few seconds when the scan finishes or when you sort What changed.
 - [fixed][win] Los archivos .html asociados a Mighty Tools muestran el ícono del Default browser de Link Redirector en vez del de la app.
   en: HTML files associated with Mighty Tools show the Link Redirector Default browser icon instead of the app icon.
 - [fixed] El atajo Add keyframe de Nuke Shortcuts ya no pone en 0 los valores del knob al crear la key.

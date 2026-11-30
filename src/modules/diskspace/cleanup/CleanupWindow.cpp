@@ -14,6 +14,7 @@
 #ifdef Q_OS_WIN
 #include "modules/diskspace/cleanup/InstallerCleanup.h"
 #endif
+#include "platform/ComApartment.h"
 #include "platform/FileSystemOps.h"
 #include "platform/LocalDrives.h"
 #include "platform/SystemPaths.h"
@@ -221,7 +222,8 @@ ZoneName zoneName(const QString &path)
         return {QStringLiteral("~") + path.mid(home.size()), QString()};
     }
 #else
-    const QString temp = QDir::toNativeSeparators(QDir::tempPath());
+    // Una sola vez: preguntarle al sistema cual es lleva mas que todo lo demas, y aca se pasa por cada zona.
+    static const QString temp = QDir::toNativeSeparators(QDir::tempPath());
     if (DeleteGuard::samePath(path, temp) || DeleteGuard::isInside(path, temp)) {
         return {I18n::tr("Temporary files"), path};
     }
@@ -511,6 +513,7 @@ CleanupWindow::CleanupWindow(DiskState *state, ModuleContext *context, bool capt
     , m_state(state)
     , m_context(context)
     , m_capture(capture)
+    , m_engine(std::make_shared<ScanEngine>())
 {
     setObjectName(QStringLiteral("cleanupWindow"));
     setAttribute(Qt::WA_StyledBackground, true);
@@ -553,7 +556,7 @@ CleanupWindow::~CleanupWindow()
 {
     // Nada espera a un hilo: el motor y el trabajo levantan su bandera y los hilos terminan solos. El
     // paso elevado de los instaladores (hijo de la ventana) corta su pipe al destruirse y para solo.
-    m_engine.cancel();
+    m_engine->cancel();
     m_job.cancel();
     // El tamano se guarda al irse (cerrarla, o apagar la herramienta con la ventana abierta).
     if (m_context && m_sizeRestored) {
@@ -786,6 +789,9 @@ void CleanupWindow::buildUi()
     connect(m_tabs, &TabStrip::currentChanged, this, &CleanupWindow::setTab);
     connect(m_driveButton, &QAbstractButton::clicked, this, &CleanupWindow::showDriveMenu);
     connect(m_rescan, &QPushButton::clicked, this, [this]() {
+        if (m_finish.isActive()) {
+            return; // el disco ya se leyo: falta armar lo que se muestra
+        }
         if (m_scanState == ScanState::Scanning && m_fullScan) {
             stopScan();
         } else if (!busy()) {
@@ -862,6 +868,9 @@ void CleanupWindow::reloadDrive()
 void CleanupWindow::openOn(const QString &root, Tab tab)
 {
     const bool sameDrive = root == m_root && m_scanState != ScanState::Idle;
+    // Otro disco (el click en un aviso) mientras se arman los resultados: se abre apenas terminan.
+    m_pendingRoot = !sameDrive && m_finish.isActive() ? root : QString();
+    m_pendingTab = tab;
     if (!sameDrive && !busy()) {
         if (root != m_root) {
             // Otro disco: lo tildado del anterior no viaja.
@@ -908,17 +917,25 @@ void CleanupWindow::startScan()
     if (hasMeasured(m_categories)) {
         m_tickSource = m_categories;
     }
-    CleanupRules::Context context;
-    context.bases = SystemPaths::cleanupBases();
-    context.volumeRoot = m_guard.volumeRoot;
-    m_categories = CleanupRules::build(context);
-
-    m_engine.start(m_scanRoot, SystemPaths::scanExclusions());
+    m_engine->start(m_scanRoot, SystemPaths::scanExclusions());
     m_fullScan = true;
+    m_rulesChanged = false; // el cierre de este escaneo lee las reglas de nuevo
     m_scanState = ScanState::Scanning;
-    m_progress = m_engine.progress();
-    // Los archivos sueltos de la raiz (la memoria virtual, por ejemplo) se ven desde el primer momento.
-    m_listings.insert(0, ScanEngine::listFiles(m_scanRoot, kFilesPerFolder));
+    m_progress = m_engine->progress();
+    // Las categorias sin medir y los archivos sueltos de la raiz (la memoria virtual, por ejemplo), que se ven
+    // desde el primer momento: medio segundo de disco y registro, fuera del hilo de la UI (applyScanStart).
+    m_start.start([volumeRoot = m_guard.volumeRoot, scanRoot = m_scanRoot](const std::atomic<bool> &cancel) {
+        const ComApartment com;
+        StartResult result;
+        result.listing = ScanEngine::listFiles(scanRoot, kFilesPerFolder);
+        CleanupRules::Context context;
+        context.bases = SystemPaths::cleanupBases();
+        context.volumeRoot = volumeRoot;
+        context.cancel = &cancel;
+        result.categories = CleanupRules::build(context);
+        result.ok = true;
+        return result;
+    });
     m_poll->start();
     refreshHeader();
     refreshCategories();
@@ -928,23 +945,45 @@ void CleanupWindow::startScan()
     refreshActionBar();
 }
 
+void CleanupWindow::applyScanStart()
+{
+    const StartResult result = m_start.take();
+    // Si el cierre del escaneo ya arranco (o termino), lo suyo es mas nuevo.
+    if (!result.ok || !m_fullScan || m_finish.isActive() || m_scanState == ScanState::Complete) {
+        return;
+    }
+    m_listings.insert(0, result.listing);
+    m_categories = result.categories;
+    refreshCategories();
+    if (m_tabs->current() == Folders) {
+        refreshFolders();
+    }
+}
+
 void CleanupWindow::stopScan()
 {
-    m_engine.cancel();
+    m_engine->cancel();
 }
 
 void CleanupWindow::poll()
 {
     static_cast<ScanLine *>(m_scanLine)->update();
+    if (m_start.isFinished()) {
+        applyScanStart();
+    }
     if (m_jobKind != JobKind::None) {
         if (!m_job.isRunning() && !installersRunning()) {
             onJobFinished();
         } else {
             refreshActionBar();
         }
+    } else if (m_finish.isActive()) {
+        if (m_finish.isFinished()) {
+            applyFinish();
+        }
     } else if (m_scanState == ScanState::Scanning) {
-        m_progress = m_engine.progress();
-        if (!m_engine.isRunning()) {
+        m_progress = m_engine->progress();
+        if (!m_engine->isRunning()) {
             onScanFinished();
         } else {
             refreshHeader();
@@ -953,72 +992,144 @@ void CleanupWindow::poll()
             }
         }
     }
-    if (!busy()) {
+    if (!busy() && !m_start.isActive()) {
         m_poll->stop();
     }
 }
 
 void CleanupWindow::onScanFinished()
 {
-    m_progress = m_engine.progress();
-    m_scanState = m_progress.complete ? ScanState::Complete : ScanState::Stopped;
+    m_progress = m_engine->progress();
     reloadDrive();
-    if (m_scanState == ScanState::Complete) {
-        const QDateTime now = QDateTime::currentDateTime();
-        if (m_fullScan) {
-            m_scannedAt = now;
+    // Con Stop apretado justo al final el arbol puede estar completo, pero el motor quedo cortado: no relee.
+    if (m_progress.complete && !m_progress.cancelled) {
+        startFinish();
+        return;
+    }
+    m_scanState = ScanState::Stopped;
+    showScanResult();
+}
+
+void CleanupWindow::startFinish()
+{
+    // Nada de esto va en el hilo de la UI: resumenes, comparacion, reglas e instaladores llevan un segundo o
+    // mas en un disco lleno. Mientras tanto la ventana sigue en Scanning (ocupada): nadie toca el arbol.
+    m_cleanPane->setInteractive(false);
+    const bool full = m_fullScan;
+    const qint64 usedBytes = m_drive.totalBytes - m_drive.freeBytes;
+    QList<ScanTree::Index> listed = m_listings.keys();
+    if (!listed.contains(0)) {
+        listed.append(0); // la raiz, si lo del arranque todavia no llego
+    }
+    const QList<Cleanup::Category> ticked = hasMeasured(m_categories) ? m_categories : m_tickSource;
+    m_finish.start([engine = m_engine, full, usedBytes, listed, ticked, volumeRoot = m_guard.volumeRoot,
+                    rules = loadFolderRules()](const std::atomic<bool> &cancel) {
+        const ComApartment com;
+        FinishResult result;
+        result.when = QDateTime::currentDateTime();
+        if (full) {
             // "What changed": contra el resumen anterior de este disco, si es de hace una hora o mas;
             // si no, contra el de antes (dos escaneos seguidos no corren la referencia). El otro queda
             // a mano en "Compare with...".
-            ScanSnapshot snapshot;
             {
-                const auto lock = m_engine.lock();
-                snapshot = ScanSnapshot::fromTree(m_engine.tree(), m_drive.totalBytes - m_drive.freeBytes, now);
+                const auto lock = engine->lock();
+                result.snapshot = ScanSnapshot::fromTree(engine->tree(), usedBytes, result.when);
             }
-            const ScanSnapshot last = ScanSnapshot::loadCurrent(snapshot.root);
-            const ScanSnapshot previous = ScanSnapshot::loadPrevious(snapshot.root);
-            const bool lastIsOld = last.isValid() && last.takenAt.secsTo(now) >= kBaselineAgeSecs;
-            ScanSnapshot::store(snapshot, lastIsOld);
-            m_snapshot = snapshot;
-            m_baselines.clear();
-            for (const ScanSnapshot &candidate : {last, previous}) {
+            if (cancel.load()) {
+                return result;
+            }
+            const ScanSnapshot last = ScanSnapshot::loadCurrent(result.snapshot.root);
+            const ScanSnapshot before = ScanSnapshot::loadPrevious(result.snapshot.root);
+            const bool lastIsOld = last.isValid() && last.takenAt.secsTo(result.when) >= kBaselineAgeSecs;
+            if (cancel.load()) {
+                return result;
+            }
+            ScanSnapshot::store(result.snapshot, lastIsOld);
+            for (const ScanSnapshot &candidate : {last, before}) {
                 if (candidate.isValid()) {
-                    m_baselines.append(candidate);
+                    result.baselines.append(candidate);
                 }
             }
-            applyBaseline(lastIsOld || !previous.isValid() ? last : previous);
+            result.baseline = lastIsOld || !before.isValid() ? last : before;
+            result.changes = changesBetween(result.baseline, result.snapshot);
         }
-        // Los archivos mas pesados, con la ruta de su carpeta ya resuelta.
-        const QList<ScanEngine::TopFile> top = m_engine.topFiles();
-        m_fileRows.clear();
-        {
-            const auto lock = m_engine.lock();
-            for (const ScanEngine::TopFile &file : top) {
-                m_fileRows.append(FileRow{file, m_engine.tree().path(file.dir)});
-            }
-        }
+        result.fileRows = topFileRows(*engine);
         // Los archivos sueltos de las carpetas desplegadas se vuelven a leer: pudieron cambiar.
-        const QList<ScanTree::Index> listed = m_listings.keys();
         for (const ScanTree::Index index : listed) {
-            QString path;
-            bool alive = false;
-            {
-                const auto lock = m_engine.lock();
-                alive = m_engine.tree().isAlive(index);
-                if (alive) {
-                    path = m_engine.tree().path(index);
-                }
+            if (cancel.load()) {
+                return result;
             }
-            if (alive) {
-                m_listings.insert(index, ScanEngine::listFiles(path, kFilesPerFolder));
+            QString path;
+            {
+                const auto lock = engine->lock();
+                path = engine->tree().isAlive(index) ? engine->tree().path(index) : QString();
+            }
+            if (path.isEmpty()) {
+                result.gone.append(index);
             } else {
-                m_listings.remove(index);
+                result.listings.insert(index, ScanEngine::listFiles(path, kFilesPerFolder));
             }
         }
+        CleanupRules::Context context;
+        context.bases = SystemPaths::cleanupBases();
+        context.volumeRoot = volumeRoot;
+        context.folderRules = rules;
+        context.cancel = &cancel;
+        result.categories = CleanupRules::refresh(context, *engine, ticked);
+        result.ok = true;
+        return result;
+    });
+    m_poll->start();
+    refreshHeader();
+}
+
+void CleanupWindow::applyFinish()
+{
+    const FinishResult result = m_finish.take();
+    m_start.drop();
+    if (!result.ok) {
+        // No llego al final (sin memoria): como un escaneo cortado, sin ofrecer nada y sin perder lo tildado.
+        m_scanState = ScanState::Stopped;
+        showScanResult();
+        openPending();
+        return;
     }
-    if (m_scanState == ScanState::Complete) {
+    m_scanState = ScanState::Complete;
+    if (m_fullScan) {
+        m_scannedAt = result.when;
+        m_snapshot = result.snapshot;
+        m_baselines = result.baselines;
+        setBaseline(result.baseline, result.changes);
+    }
+    m_fileRows = result.fileRows;
+    // Las carpetas desplegadas mientras tanto ya se leyeron al desplegarlas: se quedan como estan.
+    for (const ScanTree::Index index : result.gone) {
+        m_listings.remove(index);
+    }
+    for (auto it = result.listings.constBegin(); it != result.listings.constEnd(); ++it) {
+        m_listings.insert(it.key(), it.value());
+    }
+    m_categories = result.categories;
+    showScanResult();
+    openPending();
+    if (m_rulesChanged && m_scanState == ScanState::Complete) {
+        m_rulesChanged = false;
         remeasure();
     }
+}
+
+void CleanupWindow::openPending()
+{
+    if (m_pendingRoot.isEmpty()) {
+        return;
+    }
+    const QString root = m_pendingRoot;
+    m_pendingRoot.clear();
+    openOn(root, static_cast<Tab>(m_pendingTab));
+}
+
+void CleanupWindow::showScanResult()
+{
     for (SizeListView *list : {m_folders, m_files}) {
         list->setInteractive(true);
     }
@@ -1036,11 +1147,29 @@ void CleanupWindow::remeasure()
     if (m_capture) {
         return;
     }
-    CleanupRules::Context context;
-    context.bases = SystemPaths::cleanupBases();
-    context.volumeRoot = m_guard.volumeRoot;
-    context.folderRules = loadFolderRules();
-    m_categories = CleanupRules::refresh(context, m_engine, hasMeasured(m_categories) ? m_categories : m_tickSource);
+    // Como una relectura: "Updating…" hasta que llegue lo medido (applyFinish).
+    m_fullScan = false;
+    m_scanState = ScanState::Scanning;
+    startFinish();
+    refreshActionBar();
+}
+
+QList<CleanupWindow::FileRow> CleanupWindow::topFileRows(ScanEngine &engine)
+{
+    const QList<ScanEngine::TopFile> top = engine.topFiles();
+    QList<FileRow> rows;
+    rows.reserve(top.size());
+    const auto lock = engine.lock();
+    for (const ScanEngine::TopFile &file : top) {
+        rows.append(FileRow{file, engine.tree().path(file.dir)});
+    }
+    return rows;
+}
+
+QList<ScanSnapshot::Change> CleanupWindow::changesBetween(const ScanSnapshot &baseline, const ScanSnapshot &snapshot)
+{
+    const bool valid = baseline.isValid() && snapshot.isValid();
+    return valid ? ScanSnapshot::diff(baseline, snapshot, kChangeMin) : QList<ScanSnapshot::Change>();
 }
 
 // ------------------------------------------------------------------ lo que se ve
@@ -1087,6 +1216,10 @@ void CleanupWindow::refreshHeader()
     case ScanState::Idle:
         break;
     case ScanState::Scanning:
+        if (m_finish.isActive() && m_fullScan) {
+            scan = I18n::tr("Preparing the results…");
+            break;
+        }
         // Mientras cuenta, el numero entero (se lo ve crecer); al terminar, abreviado.
         scan = m_fullScan ? I18n::tr("Scanning… %1 files · %2 s").arg(grouped(qint64(m_progress.files)), seconds) : I18n::tr("Updating…");
         break;
@@ -1102,7 +1235,7 @@ void CleanupWindow::refreshHeader()
     const bool scanning = m_scanState == ScanState::Scanning && m_fullScan;
     m_rescan->setText(scanning ? I18n::tr("Stop") : I18n::tr("Rescan"));
     Ui::setIcon(m_rescan, scanning ? Icon::X : Icon::Refresh, Theme::color(Theme::kText), scanning ? 11 : 13);
-    m_rescan->setEnabled(m_capture || scanning || !busy());
+    m_rescan->setEnabled(m_capture || (scanning && !m_finish.isActive()) || !busy());
     static_cast<ScanLine *>(m_scanLine)->setActive(busy());
 }
 
@@ -1154,8 +1287,8 @@ void CleanupWindow::refreshFolders()
     };
     quint64 rootBytes = 0;
     {
-        const auto lock = m_engine.lock();
-        const ScanTree &tree = m_engine.tree();
+        const auto lock = m_engine->lock();
+        const ScanTree &tree = m_engine->tree();
         if (!tree.isEmpty()) {
             rootBytes = tree.node(tree.root()).bytes;
             // Carpetas y archivos de un nivel, juntos, en el orden elegido (de fabrica, de mayor a menor).
@@ -1328,9 +1461,14 @@ void CleanupWindow::refreshChanges()
                            byName, descending);
     };
     // Las zonas se ordenan por el nombre que se ve ("~/Library", "System temporary files"), no por la ruta.
+    // El nombre se arma una vez por zona, no en cada comparacion.
+    QHash<QString, ZoneName> names;
+    for (const ScanSnapshot::Zone &zone : zones) {
+        names.insert(zone.top.path, zoneName(zone.top.path));
+    }
     std::sort(zones.begin(), zones.end(), [&](const ScanSnapshot::Zone &a, const ScanSnapshot::Zone &b) {
-        return sortsBefore({zoneName(a.top.path).label, column == 1 ? a.top.bytes : a.top.delta, qAbs(a.top.delta)},
-                           {zoneName(b.top.path).label, column == 1 ? b.top.bytes : b.top.delta, qAbs(b.top.delta)}, byName, descending);
+        return sortsBefore({names.value(a.top.path).label, column == 1 ? a.top.bytes : a.top.delta, qAbs(a.top.delta)},
+                           {names.value(b.top.path).label, column == 1 ? b.top.bytes : b.top.delta, qAbs(b.top.delta)}, byName, descending);
     });
     m_changesList->setSort(m_changeSort.column, m_changeSort.descending);
 
@@ -1346,7 +1484,7 @@ void CleanupWindow::refreshChanges()
         zonesDelta += zone.top.delta;
         byGrowth.append(&zone);
 
-        const ZoneName name = zoneName(zone.top.path);
+        const ZoneName name = names.value(zone.top.path);
         SizeListRow head;
         head.id = zone.top.path;
         head.name = name.label;
@@ -1415,7 +1553,7 @@ void CleanupWindow::refreshChanges()
                 continue;
             }
             if (parts.size() < partColors.size()) {
-                parts.append({zoneName(zone->top.path).label, zone->top.delta, partColors.at(parts.size())});
+                parts.append({names.value(zone->top.path).label, zone->top.delta, partColors.at(parts.size())});
             } else {
                 otherGrowth += zone->top.delta;
             }
@@ -1726,12 +1864,11 @@ void CleanupWindow::showDriveMenu()
     }
 }
 
-void CleanupWindow::applyBaseline(const ScanSnapshot &baseline)
+void CleanupWindow::setBaseline(const ScanSnapshot &baseline, const QList<ScanSnapshot::Change> &changes)
 {
     m_baseline = baseline;
-    const bool valid = m_baseline.isValid() && m_snapshot.isValid();
-    m_changes = valid ? ScanSnapshot::diff(m_baseline, m_snapshot, kChangeMin) : QList<ScanSnapshot::Change>();
-    m_usedDelta = valid ? m_snapshot.usedBytes - m_baseline.usedBytes : 0;
+    m_changes = changes;
+    m_usedDelta = m_baseline.isValid() && m_snapshot.isValid() ? m_snapshot.usedBytes - m_baseline.usedBytes : 0;
 }
 
 void CleanupWindow::showCompareMenu()
@@ -1755,7 +1892,7 @@ void CleanupWindow::showCompareMenu()
     }
     const int index = chosen->data().toInt();
     if (index >= 0 && index < m_baselines.size()) {
-        applyBaseline(m_baselines.at(index));
+        setBaseline(m_baselines.at(index), changesBetween(m_baselines.at(index), m_snapshot));
         refreshChanges();
         refreshActionBar();
     }
@@ -1775,8 +1912,8 @@ void CleanupWindow::toggleFolder(const QString &rowId)
         if (!m_capture && !m_listings.contains(index)) {
             QString path;
             {
-                const auto lock = m_engine.lock();
-                path = m_engine.tree().path(index);
+                const auto lock = m_engine->lock();
+                path = m_engine->tree().path(index);
             }
             m_listings.insert(index, ScanEngine::listFiles(path, kFilesPerFolder));
         }
@@ -1833,7 +1970,7 @@ void CleanupWindow::exportForAi()
         return;
     }
     // Lo que tienen adentro las carpetas mas pesadas: es lo que le permite al asistente opinar.
-    CleanupExport::detail(request.entries, m_engine);
+    CleanupExport::detail(request.entries, *m_engine);
     request.driveLabel = m_drive.label;
     request.system = QSysInfo::prettyProductName();
     request.freeBytes = m_drive.freeBytes;
@@ -1894,8 +2031,8 @@ void CleanupWindow::reviewPath(const QString &path)
     // Abre Folders con esa carpeta a la vista: se despliega cada tramo hasta llegar.
     ScanTree::Index target = ScanTree::kNone;
     {
-        const auto lock = m_engine.lock();
-        const ScanTree &tree = m_engine.tree();
+        const auto lock = m_engine->lock();
+        const ScanTree &tree = m_engine->tree();
         target = tree.isEmpty() ? ScanTree::kNone : tree.find(path);
         if (target != ScanTree::kNone && target != 0) {
             for (ScanTree::Index index = tree.node(target).parent; index != ScanTree::kNone && index != 0;
@@ -1908,8 +2045,8 @@ void CleanupWindow::reviewPath(const QString &path)
         if (index != 0 && !m_listings.contains(index) && !m_capture) {
             QString dirPath;
             {
-                const auto lock = m_engine.lock();
-                dirPath = m_engine.tree().isAlive(index) ? m_engine.tree().path(index) : QString();
+                const auto lock = m_engine->lock();
+                dirPath = m_engine->tree().isAlive(index) ? m_engine->tree().path(index) : QString();
             }
             if (!dirPath.isEmpty()) {
                 m_listings.insert(index, ScanEngine::listFiles(dirPath, kFilesPerFolder));
@@ -2149,9 +2286,9 @@ void CleanupWindow::onJobFinished()
                 ++done;
                 trashed = trashed || outcome.trashed;
                 if (item.isDir) {
-                    m_engine.forgetDir(item.dir);
+                    m_engine->forgetDir(item.dir);
                 } else {
-                    m_engine.forgetFile(item.dir, item.name, quint64(item.bytes));
+                    m_engine->forgetFile(item.dir, item.name, quint64(item.bytes));
                 }
             } else {
                 ++failed;
@@ -2171,14 +2308,14 @@ void CleanupWindow::onJobFinished()
         }
         ScanTree::Index node = ScanTree::kNone;
         {
-            const auto lock = m_engine.lock();
-            node = m_engine.tree().find(outcome.path);
+            const auto lock = m_engine->lock();
+            node = m_engine->tree().find(outcome.path);
         }
         if (node == ScanTree::kNone) {
             continue;
         }
         if (request.action == Cleanup::Action::Entire && outcome.removedEntirely) {
-            m_engine.forgetDir(node);
+            m_engine->forgetDir(node);
         } else {
             rescan.append(node);
         }
@@ -2245,8 +2382,8 @@ void CleanupWindow::onJobFinished()
         if (installersMoved > 0 && !m_installerDir.isEmpty()) {
             ScanTree::Index node = ScanTree::kNone;
             {
-                const auto lock = m_engine.lock();
-                node = m_engine.tree().find(m_installerDir);
+                const auto lock = m_engine->lock();
+                node = m_engine->tree().find(m_installerDir);
             }
             if (node != ScanTree::kNone) {
                 rescan.append(node);
@@ -2264,8 +2401,8 @@ void CleanupWindow::onJobFinished()
             if (!m_listings.contains(index)) {
                 QString path;
                 {
-                    const auto lock = m_engine.lock();
-                    path = m_engine.tree().isAlive(index) ? m_engine.tree().path(index) : QString();
+                    const auto lock = m_engine->lock();
+                    path = m_engine->tree().isAlive(index) ? m_engine->tree().path(index) : QString();
                 }
                 if (!path.isEmpty()) {
                     m_listings.insert(index, ScanEngine::listFiles(path, kFilesPerFolder));
@@ -2286,14 +2423,7 @@ void CleanupWindow::onJobFinished()
         } else {
             m_notice = I18n::tr("Deleted. %1 has %2 free.").arg(m_drive.label, DiskSpace::formatSize(m_drive.freeBytes));
         }
-        const QList<ScanEngine::TopFile> top = m_engine.topFiles();
-        m_fileRows.clear();
-        {
-            const auto lock = m_engine.lock();
-            for (const ScanEngine::TopFile &file : top) {
-                m_fileRows.append(FileRow{file, m_engine.tree().path(file.dir)});
-            }
-        }
+        m_fileRows = topFileRows(*m_engine);
         m_folders->clearSelection();
         m_files->clearSelection();
     } else {
@@ -2322,8 +2452,8 @@ void CleanupWindow::onJobFinished()
         m_cleanPane->setSkipped(summary, skippedLines);
     }
 
-    // Se vuelve a leer solo lo tocado; con nada para releer, se refresca en el acto.
-    if (!rescan.isEmpty() && m_engine.rescan(rescan)) {
+    // Se vuelve a leer solo lo tocado; con nada para releer, solo se miden las reglas.
+    if (!rescan.isEmpty() && m_engine->rescan(rescan)) {
         m_fullScan = false;
         m_scanState = ScanState::Scanning;
         m_poll->start();
@@ -2334,15 +2464,8 @@ void CleanupWindow::onJobFinished()
     }
     // Las reglas se miden de nuevo contra el arbol ya corregido.
     remeasure();
-    for (SizeListView *list : {m_folders, m_files}) {
-        list->setInteractive(true);
-    }
-    m_cleanPane->setInteractive(true);
-    refreshHeader();
-    refreshCategories();
     refreshFolders();
     refreshFiles();
-    refreshActionBar();
 }
 
 // ------------------------------------------------------------------ reglas de carpetas del usuario
@@ -2416,9 +2539,11 @@ void CleanupWindow::addFolderRule()
     saveFolderRules(rules);
     m_cleanPane->setOpen(QStringLiteral("rule:%1").arg(rules.size() - 1), true);
     if (m_scanState == ScanState::Complete) {
-        remeasure();
+        remeasure(); // la regla aparece con lo suyo ya medido (applyFinish)
+    } else {
+        m_rulesChanged = m_finish.isActive(); // con el cartel abierto se abrio otro disco: su cierre ya las leyo
+        refreshCategories();
     }
-    refreshCategories();
 }
 
 void CleanupWindow::removeFolderRule(const QString &categoryId)
@@ -2441,10 +2566,10 @@ void CleanupWindow::removeFolderRule(const QString &categoryId)
         }
     }
     m_categories = kept;
+    refreshCategories();
     if (m_scanState == ScanState::Complete) {
         remeasure();
     }
-    refreshCategories();
 }
 
 // ------------------------------------------------------------------ ventana
@@ -2511,7 +2636,7 @@ bool CleanupWindow::applyFixture(const QString &state)
     if (!m_capture || !CleanupFixture::states().contains(state)) {
         return false;
     }
-    CleanupFixture::Data data = CleanupFixture::build(state, m_engine);
+    CleanupFixture::Data data = CleanupFixture::build(state, *m_engine);
     m_root = data.drive.root;
     m_scanRoot = data.guard.volumeRoot;
     m_drive = data.drive;
@@ -2529,14 +2654,7 @@ bool CleanupWindow::applyFixture(const QString &state)
     m_baselines = data.baseline.isValid() ? QList<ScanSnapshot>{data.baseline} : QList<ScanSnapshot>();
     m_changes = data.changes;
     m_usedDelta = data.usedDelta;
-    m_fileRows.clear();
-    {
-        const QList<ScanEngine::TopFile> top = m_engine.topFiles();
-        const auto lock = m_engine.lock();
-        for (const ScanEngine::TopFile &file : top) {
-            m_fileRows.append(FileRow{file, m_engine.tree().path(file.dir)});
-        }
-    }
+    m_fileRows = topFileRows(*m_engine);
     for (const QString &id : data.openCategories) {
         m_cleanPane->setOpen(id, true);
     }

@@ -542,7 +542,7 @@ CleanupJob::Measure CleanupJob::measureTree(const QString &dir)
     return measure;
 }
 
-CleanupJob::Measure CleanupJob::measureOldChildren(const QString &dir, int minAgeDays, qint64 nowSecs)
+CleanupJob::Measure CleanupJob::measureOldChildren(const QString &dir, int minAgeDays, qint64 nowSecs, const std::atomic<bool> *cancel)
 {
     Measure measure;
     if (FileSystemOps::kind(dir) != FileSystemOps::Kind::Dir) {
@@ -555,6 +555,9 @@ CleanupJob::Measure CleanupJob::measureOldChildren(const QString &dir, int minAg
         return measure;
     }
     for (const ChildEntry &entry : entries) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) {
+            return measure;
+        }
         if (entry.isCloud) {
             continue;
         }
@@ -563,7 +566,7 @@ CleanupJob::Measure CleanupJob::measureOldChildren(const QString &dir, int minAg
         if (entry.isDir && !entry.isLink) {
             NativeString sub = native + entry.name;
             sub += DirEnumerator::separator();
-            inspect(sub, scratch, inside, false, nullptr);
+            inspect(sub, scratch, inside, false, cancel);
         } else if (!entry.isDir) {
             inside.files = 1;
             inside.bytes = qint64(entry.allocated);

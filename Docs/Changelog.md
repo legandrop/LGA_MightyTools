@@ -2,6 +2,10 @@
 
 v1.55:
 
+Disk Space: al terminar el escaneo la ventana quedaba congelada varios segundos («not responding»). `ScanSnapshot::diff` y `zones` (What changed) comparaban cada carpeta con todas las demás, limpiando las dos rutas en cada par (con 3116 cambios, 13,5 y 11,1 s), y corrían en el hilo de la UI junto con la medición de las reglas (1,2 s). Ahora las dos suben una vez por las carpetas madre, y todo lo que arma la ventana al empezar y al terminar el escaneo va en un hilo propio (`BackgroundTask`), con «Preparing the results…» mientras tanto; también al agregar o sacar una regla y después de borrar. El log se escribe con un candado y, al salir, la app les da tiempo a esos hilos. Ordenar What changed trababa 3 s porque pedía la carpeta temporal al sistema en cada comparación: ahora, una vez. `--ui-probe cleanup-freeze <raíz>` mide la pausa más larga: 99 ms con 6,8 millones de archivos.
+
+[ Disk Space - La ventana ya no se congela al terminar el escaneo ]
+
 Link Redirector: los `.htm`/`.html` asociados a Mighty Tools mostraban el ícono de la app, porque el `DefaultIcon` del ProgId `LGA.MightyTools.URL` apuntaba al exe propio. Ahora usa el ícono de documento del «Default browser» de la herramienta (el `DefaultIcon` del ProgId del navegador, por ejemplo `BraveHTML`; si no tiene, su exe). Se aplica al arrancar la herramienta, al cambiar el Default browser y después de «Make Default»; el registro ya no lo pisa con el de la app. Solo sobre el ProgId de este exe, nunca desde un build ni una corrida automatizada. En mac no cambia nada.
 
 [ Link Redirector - Los .html muestran el icono del navegador elegido ]

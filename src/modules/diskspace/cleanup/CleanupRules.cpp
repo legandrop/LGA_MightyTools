@@ -64,7 +64,7 @@ QString shortName(const QString &path)
     return parts.at(parts.size() - 2) + QDir::separator() + parts.last();
 }
 
-void measureItem(Cleanup::Item &item, const ScanTree &tree, const QString &volumeRoot, qint64 now)
+void measureItem(Cleanup::Item &item, const ScanTree &tree, const QString &volumeRoot, qint64 now, const std::atomic<bool> *cancel)
 {
     // Un instalador huerfano ya trae su peso y su fecha de la consulta que lo encontro: no se remide.
     if (!item.targets.isEmpty() && item.targets.first().action == Cleanup::Action::InstallerPackage) {
@@ -86,7 +86,7 @@ void measureItem(Cleanup::Item &item, const ScanTree &tree, const QString &volum
             break;
         }
         case Cleanup::Action::OldChildren: {
-            const CleanupJob::Measure measure = CleanupJob::measureOldChildren(target.path, target.minAgeDays, now);
+            const CleanupJob::Measure measure = CleanupJob::measureOldChildren(target.path, target.minAgeDays, now, cancel);
             item.bytes += measure.bytes;
             item.files += measure.files;
             item.keptBytes += measure.keptBytes;
@@ -273,6 +273,9 @@ Cleanup::Category installerCategory(const InstallerOrphans::Verdict &verdict, co
 QList<Cleanup::Category> build(const Context &context)
 {
     QList<Cleanup::Category> categories = systemCategories(context);
+    if (context.cancelled()) {
+        return {};
+    }
     // Las caches de los programas de video, audio y VFX, donde las puso el usuario.
     AppCacheRules::add(categories, context);
     // La misma carpeta puede aparecer por dos rutas (una app empaquetada la muestra tambien en
@@ -308,12 +311,16 @@ QList<Cleanup::Category> build(const Context &context)
 QList<Cleanup::Category> refresh(const Context &context, ScanEngine &engine, const QList<Cleanup::Category> &previous)
 {
     QList<Cleanup::Category> categories = build(context);
+    if (context.cancelled()) {
+        return {};
+    }
     const DeleteGuard guard = DeleteGuard::forVolume(context.volumeRoot);
     const qint64 now = QDateTime::currentSecsSinceEpoch();
     const QList<ScanTree::Index> tagged = engine.cacheTaggedDirs();
 
     {
-        const auto lock = engine.lock();
+        // Sin candado: con el motor quieto nadie toca el arbol (ver refresh en el .h), y medir lee el disco. Con el
+        // candado tomado todo ese rato, la ventana se quedaba esperandolo.
         const ScanTree &tree = engine.tree();
 
         // ---- Reglas de carpetas del usuario.
@@ -425,8 +432,8 @@ QList<Cleanup::Category> refresh(const Context &context, ScanEngine &engine, con
         // ---- Medir.
         for (Cleanup::Category &category : categories) {
             for (Cleanup::Item &item : category.items) {
-                if (category.measurable) {
-                    measureItem(item, tree, context.volumeRoot, now);
+                if (category.measurable && !context.cancelled()) {
+                    measureItem(item, tree, context.volumeRoot, now, context.cancel);
                 }
             }
             // Dos leyendas llevan lo medido: cuantas cosas hay en la Papelera, y cuanto de la carpeta
