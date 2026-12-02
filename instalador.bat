@@ -347,7 +347,8 @@ if errorlevel 1 (
 )
 echo.
 echo Bump a v!CL_VERSION! [commit + push]...
-call "%SCRIPT_DIR%bump_version.bat" --commit --no-publish
+REM --no-rebuild: aca se compila despues el Release del instalador; la build de desarrollo no hace falta.
+call "%SCRIPT_DIR%bump_version.bat" --commit --no-rebuild --no-publish
 if errorlevel 1 (
     echo ERROR: el bump fallo [ver arriba].
     goto :PUBLISH_FALLBACK

@@ -12,13 +12,16 @@
 # Misma logica que tools/bump_version.ps1 (el de Windows), en sh y sin Python. La version va de a
 # centesimos (1.52, 1.53...): con otro formato el script falla.
 #
-# Uso: ./bump_version.sh [--check] [--commit|--no-commit] [--publish|--no-publish]
-#   (sin flags)   Sube la version y pregunta si commitear y pushear, y despues si publicar
+# Uso: ./bump_version.sh [--check] [--commit|--no-commit] [--rebuild|--no-rebuild] [--publish|--no-publish]
+#   (sin flags)   Sube la version y pregunta si commitear y pushear, si recompilar y si publicar
 #   --check       No escribe nada: sale 0 si CMakeLists.txt, VERSION y el changelog dicen lo mismo y el
 #                 bump esta commiteado (listo para publicar), 1 si no. Lo usan deploy.sh --publish e
 #                 instalador.bat.
 #   --commit      Commitea y pushea el bump sin preguntar
-#   --no-commit   Deja el bump sin commitear y no pregunta (tampoco ofrece publicar)
+#   --no-commit   Deja el bump sin commitear y no pregunta (tampoco ofrece recompilar ni publicar)
+#   --rebuild     Despues del push recompila la build de desarrollo (./compilar.sh --no-run) sin
+#                 preguntar; si falla, no se publica
+#   --no-rebuild  No recompila ni pregunta
 #   --publish     Despues del push publica sin preguntar: ./deploy.sh --publish (archivos de macOS)
 #   --no-publish  No publica ni pregunta
 # Sin terminal, toda pregunta se contesta que no.
@@ -32,20 +35,35 @@ EXPECTED_EMAIL="176236735+legandrop@users.noreply.github.com"
 
 CHECK=false
 COMMIT_MODE=ask
+REBUILD_MODE=ask
 PUBLISH_MODE=ask
 for arg in "$@"; do
     case "$arg" in
         --check) CHECK=true ;;
         --commit) COMMIT_MODE=yes ;;
         --no-commit) COMMIT_MODE=no ;;
+        --rebuild) REBUILD_MODE=yes ;;
+        --no-rebuild) REBUILD_MODE=no ;;
         --publish) PUBLISH_MODE=yes ;;
         --no-publish) PUBLISH_MODE=no ;;
-        -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "[bump_version] ERROR: flag desconocido: $arg"; exit 2 ;;
     esac
 done
 
 fail() { echo "[bump_version] ERROR: $*"; exit 1; }
+
+# Red: 3 reintentos cada 5 s (el firewall de la PC bloquea el primer intento de cada programa nuevo).
+git_net() {
+    i=1
+    while :; do
+        git -C "$ROOT" "$@" && return 0
+        [ "$i" -ge 4 ] && return 1
+        echo "[bump_version] git $1 fallo (intento $i de 4); reintento en 5 s"
+        sleep 5
+        i=$((i + 1))
+    done
+}
 
 # Pregunta Y/N con una sola tecla, como `choice /C YN` en Windows. Sin terminal contesta que no.
 STTY_SAVED=""
@@ -84,7 +102,8 @@ for v in "$CL_VERSION" "$CM_VERSION"; do
     echo "$v" | grep -qE '^[0-9]+\.[0-9]{2}$' \
         || fail "la version '$v' no tiene dos decimales (se numera 1.52, 1.53...)"
 done
-key() { echo "$1" | awk -F. '{ print $1 * 1000 + $2 }'; }
+# Minor rellenado a la derecha a tres cifras, como LgaVersionCompare (1.55 vale 1.550): nunca enteros crudos.
+key() { echo "$1" | awk -F. '{ m = $2; while (length(m) < 3) m = m "0"; print $1 * 1000 + m }'; }
 
 echo "[bump_version] Publicada (CMakeLists.txt): $CM_VERSION | En desarrollo (changelog): $CL_VERSION | VERSION: ${FILE_VERSION:-falta}"
 
@@ -109,7 +128,7 @@ fi
 if [ "$COMMIT_MODE" != "no" ]; then
     branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)
     [ "$branch" = "main" ] || fail "la rama es '$branch': el bump se hace en main."
-    git -C "$ROOT" fetch -q origin main || fail "no se pudo leer origin/main."
+    git_net fetch -q origin main || fail "no se pudo leer origin/main."
     git -C "$ROOT" merge-base --is-ancestor origin/main HEAD \
         || fail "main esta atras de origin/main: hacer git pull antes del bump."
     git -C "$ROOT" diff --quiet HEAD -- Docs/Changelog.md \
@@ -164,10 +183,26 @@ if [ -n "$CHANGED" ]; then
     git add -- $CHANGED
     git commit -q -m "Version: bump a v$VERSION" -- $CHANGED || fail "fallo el commit; los cambios quedan stageados."
     git --no-pager log -1 --format='[bump_version] Commit %h: %s'
-    git push -q origin main || fail "fallo el push; el commit queda local. Revisar credenciales y reintentar a mano."
+    git_net push -q origin main || fail "fallo el push; el commit queda local. Revisar credenciales y reintentar a mano."
     echo "[bump_version] Pusheado."
 else
     echo "[bump_version] No hay cambios de version para commitear."
+fi
+
+# ---- Recompilar la build de desarrollo: el numero sale de la macro MIGHTYTOOLS_VERSION, que entra al
+# binario recien al compilar; sin esto la app de desarrollo sigue con el numero viejo y avisa que no esta
+# en la ultima version. --no-run siempre: sin el, compilar.sh cierra todas las copias y abre la app en
+# medio del bump. Hereda esta terminal (se ve el progreso). Si falla, no se publica.
+if [ "$REBUILD_MODE" != "no" ]; then
+    if [ "$(uname -s)" != "Darwin" ]; then
+        echo "[bump_version] Recompilar desde aca no aplica: en Windows es bump_version.bat (compilar.bat --no-run)."
+    elif [ "$REBUILD_MODE" = "yes" ] || ask "Recompilar la build de desarrollo (./compilar.sh --no-run)"; then
+        echo "[bump_version] Compilando la build de desarrollo..."
+        "$ROOT/compilar.sh" --no-run \
+            || fail "la compilacion de la build de desarrollo fallo: no se sigue a la publicacion."
+    else
+        echo "[bump_version] Recompilacion omitida. Para hacerla despues: ./compilar.sh --no-run"
+    fi
 fi
 
 # ---- Publicar: el release v<version> es uno solo para las dos plataformas. Desde la Mac se suben los

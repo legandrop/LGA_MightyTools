@@ -8,7 +8,9 @@
       - El primer "vX.YY:" de Docs/Changelog.md: la version EN DESARROLLO, donde se juntan las entradas
         hasta el proximo release. Que el changelog vaya adelante es el estado normal.
     El bump sube CMakeLists.txt y VERSION a la version del changelog. Es UNO solo para Windows y macOS:
-    las dos plataformas publican en el mismo release v<version>, en cualquier orden.
+    las dos plataformas publican en el mismo release v<version>, en cualquier orden. Despues del push
+    ofrece recompilar la build de desarrollo (compilar.bat --no-run): el numero nuevo entra al binario
+    recien al compilar, y sin eso la app de desarrollo avisa que no esta en la ultima version.
 
     Misma logica que bump_version.sh (el de macOS). Sin Python a proposito: la app no depende de nada
     instalado en la maquina salvo Qt. La version va de a centesimos (1.52, 1.53...): con otro formato
@@ -19,7 +21,12 @@
 .PARAMETER Commit
     Commitea y pushea el bump sin preguntar.
 .PARAMETER NoCommit
-    Deja el bump sin commitear y no pregunta (tampoco ofrece publicar).
+    Deja el bump sin commitear y no pregunta (tampoco ofrece recompilar ni publicar).
+.PARAMETER Rebuild
+    Despues del push recompila la build de desarrollo (compilar.bat --no-run) sin preguntar. Si la
+    compilacion falla, no se sigue a la publicacion.
+.PARAMETER NoRebuild
+    No recompila ni pregunta.
 .PARAMETER Publish
     Despues del push corre instalador.bat sin preguntar (instalador y release de Windows).
 .PARAMETER NoPublish
@@ -29,6 +36,8 @@ param(
     [switch]$Check,
     [switch]$Commit,
     [switch]$NoCommit,
+    [switch]$Rebuild,
+    [switch]$NoRebuild,
     [switch]$Publish,
     [switch]$NoPublish
 )
@@ -45,11 +54,13 @@ $headerPattern = '(?m)^v([0-9]+\.[0-9]+)\s*:'
 $cmakePattern = 'project\(\s*LGA_MightyTools\s+VERSION\s+([0-9]+\.[0-9]+)'
 
 $commitMode = if ($NoCommit) { 'no' } elseif ($Commit) { 'yes' } else { 'ask' }
+$rebuildMode = if ($NoRebuild) { 'no' } elseif ($Rebuild) { 'yes' } else { 'ask' }
 $publishMode = if ($NoPublish) { 'no' } elseif ($Publish) { 'yes' } else { 'ask' }
 
+# Minor rellenado a la derecha a tres cifras, como LgaVersionCompare (1.55 vale 1.550): nunca enteros crudos.
 function Get-Key([string]$version) {
     $parts = $version.Split('.')
-    return [int]$parts[0] * 1000 + [int]$parts[1]
+    return [int]$parts[0] * 1000 + [int]$parts[1].PadRight(3, '0')
 }
 
 # Pregunta Y/N con una sola tecla, como `choice /C YN`. Sin consola interactiva contesta que no.
@@ -73,6 +84,16 @@ function Invoke-Git {
     $ErrorActionPreference = 'Continue'
     $out = & git -C $root @args 2>&1 | ForEach-Object { "$_" }
     $script:gitExit = $LASTEXITCODE
+    return $out
+}
+
+# Red: 3 reintentos cada 5 s (el firewall de la PC bloquea el primer intento de cada programa nuevo).
+function Invoke-GitNet {
+    for ($i = 1; $i -le 4; $i++) {
+        $out = Invoke-Git @args
+        if ($gitExit -eq 0) { return $out }
+        if ($i -lt 4) { Write-Host "[bump_version] git $($args[0]) fallo (intento $i de 4); reintento en 5 s"; Start-Sleep -Seconds 5 }
+    }
     return $out
 }
 
@@ -118,7 +139,7 @@ try {
     if ($commitMode -ne 'no') {
         $branch = (Invoke-Git rev-parse --abbrev-ref HEAD | Out-String).Trim()
         if ($branch -ne 'main') { throw "La rama es '$branch': el bump se hace en main." }
-        $out = Invoke-Git fetch -q origin main
+        $out = Invoke-GitNet fetch -q origin main
         if ($gitExit -ne 0) { throw "No se pudo leer origin/main. $out" }
         $null = Invoke-Git merge-base --is-ancestor origin/main HEAD
         if ($gitExit -ne 0) { throw 'main esta atras de origin/main: hacer git pull antes del bump.' }
@@ -177,12 +198,31 @@ try {
         $out = Invoke-Git commit -q -m "Version: bump a v$version" -- @changed
         if ($gitExit -ne 0) { throw "Fallo el commit; los cambios quedan stageados. $out" }
         Write-Host (Invoke-Git log -1 '--format=[bump_version] Commit %h: %s')
-        $out = Invoke-Git push -q origin main
+        $out = Invoke-GitNet push -q origin main
         if ($gitExit -ne 0) { throw "Fallo el push; el commit queda local. Revisar credenciales y reintentar a mano. $out" }
         Write-Host '[bump_version] Pusheado.'
     }
     else {
         Write-Host '[bump_version] No hay cambios de version para commitear.'
+    }
+
+    # ---- Recompilar la build de desarrollo: el numero sale de la macro MIGHTYTOOLS_VERSION, que entra
+    # al binario recien al compilar; sin esto la app de desarrollo sigue con el numero viejo y avisa que
+    # no esta en la ultima version. --no-run siempre: sin el, compilar.bat cierra todas las copias y abre
+    # la app en medio del bump. Hereda esta consola (se ve el progreso). Si falla, no se publica.
+    if ($rebuildMode -ne 'no') {
+        if ($rebuildMode -eq 'yes' -or (Ask 'Recompilar la build de desarrollo (compilar.bat --no-run)')) {
+            Write-Host '[bump_version] Compilando la build de desarrollo...'
+            & (Join-Path $root 'compilar.bat') --no-run
+            $code = $LASTEXITCODE
+            if ($code -ne 0) {
+                Write-Host "[bump_version] ERROR: la compilacion de la build de desarrollo termino con codigo ${code}: no se sigue a la publicacion."
+                exit 1
+            }
+        }
+        else {
+            Write-Host '[bump_version] Recompilacion omitida. Para hacerla despues: compilar.bat --no-run'
+        }
     }
 
     # ---- Publicar: el release v<version> es uno solo para las dos plataformas. Desde Windows lo arma
