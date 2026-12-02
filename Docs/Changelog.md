@@ -2,6 +2,9 @@
 
 v1.55:
 
+Bump: pasa a la pieza canonica de `LGA_Base_QT_C_Py`, la misma de las otras apps con publicacion manual. `tools/bump_version.ps1` y la logica propia de `bump_version.sh` se reemplazan por `tools/bump_version.py` y dos wrappers identicos a los de la Base; lo propio de esta app (fuente, `VERSION`, compilacion de desarrollo, paso final) queda en `tools/bump_version.json`. Corre con el Python embebido de `../LGA_FileManagerS3` (la app no depende de Python). Cambios: `--check` tambien exige la seccion de la version en `Docs/WhatsNew.md`, y los flags y preguntas son los mismos en todas las apps.
+[ Bump - Pasa al bump canonico de la Base ]
+
 Bump: el numero nuevo llegaba a `CMakeLists.txt` pero no a la build de desarrollo, que seguia con el viejo hasta recompilarla y avisaba que no estaba en la ultima version. Ahora, despues del push, `bump_version.bat` / `./bump_version.sh` preguntan con una tecla si recompilarla (`compilar.bat --no-run` / `./compilar.sh --no-run`, heredando la consola); si la compilacion falla no se sigue a publicar. Flags `--rebuild` / `--no-rebuild`; el menu de `instalador.bat` y el `BUMP_CMD` de `release.conf` pasan `--no-rebuild`, porque compilan el Release despues. De paso, la comparacion de versiones rellena el minor a tres cifras como `LgaVersionCompare`, y `git fetch` y `push` reintentan 3 veces cada 5 s.
 
 [ Bump - Ofrece recompilar la build de desarrollo ]

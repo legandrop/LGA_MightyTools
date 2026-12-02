@@ -1,0 +1,45 @@
+{
+  "label": "LGA Mighty Tools",
+  "branch": "main",
+  "changelog": "Docs/Changelog.md",
+  "source": {
+    "cmake_project": "LGA_MightyTools"
+  },
+  "derived": [
+    {
+      "type": "version_file",
+      "path": "VERSION"
+    }
+  ],
+  "whats_new": "Docs/WhatsNew.md",
+  "commit_message": "Version: bump a v{version}",
+  "rebuild": {
+    "win32": [
+      [
+        "compilar.bat",
+        "--no-run"
+      ]
+    ],
+    "darwin": [
+      [
+        "compilar.sh",
+        "--no-run"
+      ]
+    ]
+  },
+  "final": {
+    "win32": {
+      "command": [
+        "instalador.bat"
+      ],
+      "question": "Correr instalador.bat (instalador y release v{version} de Windows)"
+    },
+    "darwin": {
+      "command": [
+        "deploy.sh",
+        "--publish"
+      ],
+      "question": "Publicar los archivos de macOS en el release v{version} (./deploy.sh --publish)"
+    }
+  }
+}
