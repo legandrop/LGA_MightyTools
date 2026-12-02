@@ -20,7 +20,9 @@ TMP_ENV="$(mktemp -d "${TMPDIR:-/tmp}/dmg_vendor_XXXXXX")"
 trap 'rm -rf "$TMP_ENV"' EXIT
 
 # Se instala en un venv DESCARTABLE fuera del repo: lo unico que queda es la copia limpia.
-PYBIN="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3)"
+# Siempre el Python de Apple con ruta completa, nunca uno del PATH (regla LGA): es el mismo que
+# despues usa el deploy, asi que la copia sale de la version que la va a correr.
+PYBIN="/usr/bin/python3"
 echo "Instalando dmgbuild en un venv temporal con $PYBIN..."
 "$PYBIN" -m venv "$TMP_ENV/env"
 "$TMP_ENV/env/bin/pip" install --quiet --upgrade pip dmgbuild
