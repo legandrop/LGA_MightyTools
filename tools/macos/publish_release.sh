@@ -499,7 +499,9 @@ dev_version() {  # el primer encabezado de version de DEV_VERSION_FILE: "vX.Y:",
 }
 
 version_gt() {  # <a> <b>; exit 0 si a > b
-    /usr/bin/python3 -c 'import sys; t = lambda v: tuple(int(x) for x in v.split(".")); sys.exit(0 if t(sys.argv[1]) > t(sys.argv[2]) else 1)' "$1" "$2"
+    # El minor se rellena a la derecha a tres cifras, como LgaVersionCompare: 1.01 = 1.010 > 1.004.
+    # Con enteros crudos 1.01 daria (1, 1) < (1, 4) y el menu no veria el changelog adelante.
+    /usr/bin/python3 -c 'import sys; t = lambda v: (lambda p: (int(p[0]), int(p[1].ljust(3, "0")) if len(p) > 1 else 0, *map(int, p[2:])))(v.split(".")); sys.exit(0 if t(sys.argv[1]) > t(sys.argv[2]) else 1)' "$1" "$2"
 }
 
 decide_local_or_cancel() {
