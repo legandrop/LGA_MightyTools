@@ -13,6 +13,8 @@ en_from: "1.53"
 ## Unreleased
 
 ## v1.55
+- [fixed][mac] Disk Space reconoce cuando ya le diste acceso total al disco y escanea todo; el botón Abrir Ajustes del Sistema también te muestra la app en el Finder para que la arrastres a la lista.
+  en: Disk Space now recognizes when you have already given it Full Disk Access and scans everything; the Open Settings button also shows the app in Finder so you can drag it into the list.
 - [fixed][mac] Folder Switch ya no escribe la carpeta del Finder en un campo de otra app que se parecía a un diálogo de archivos; en los diálogos de abrir y guardar, también los de Nuke, sigue igual.
   en: Folder Switch no longer types the Finder folder into a field of another app that looked like a file dialog; in open and save dialogs, Nuke's included, it works as before.
 - [fixed] La ventana de Disk Space ya no se queda congelada unos segundos al terminar el escaneo ni al ordenar What changed.

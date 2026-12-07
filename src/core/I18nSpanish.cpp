@@ -460,10 +460,10 @@ const QHash<QString, QString> &spanishTable()
         E("Show in Explorer", "Mostrar en Explorer"),
         E("Move to Recycle Bin", "Mover a la Papelera"),
         E("Show in Finder", "Mostrar en el Finder"),
-        E("Private folders of macOS (Desktop, Documents, other apps' data...) are not scanned. Give Full Disk Access to see "
-          "everything.",
-          "Las carpetas privadas de macOS (Escritorio, Documentos, datos de otras apps...) no se escanean. Dar acceso total "
-          "al disco para verlo todo."),
+        E("Private folders of macOS (Desktop, Documents, other apps' data...) are not scanned. To see everything, drag LGA "
+          "Mighty Tools into the Full Disk Access list and turn it on.",
+          "Las carpetas privadas de macOS (Escritorio, Documentos, datos de otras apps...) no se escanean. Para verlo todo, "
+          "arrastrá LGA Mighty Tools a la lista de Acceso total al disco y activalo."),
         E("Move to Trash", "Mover a la Papelera"),
         E("Delete permanently", "Eliminar definitivamente"),
         E("button|Delete", "Eliminar"),

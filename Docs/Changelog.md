@@ -2,6 +2,12 @@
 
 v1.55:
 
+Disk Space en macOS, acceso total al disco (Lega, 06/12: «Abrir Ajustes del Sistema» abría Ajustes pero Mighty Tools no estaba en la lista, y la franja seguía aunque se diera el permiso). Dos causas. La app decidía si tenía el acceso abriendo la base de permisos del usuario (`~/Library/Application Support/com.apple.TCC/TCC.db`), que en macOS 27 ya no existe: creía que nunca lo tenía. Ahora prueba primero la del sistema (`/Library/Application Support/com.apple.TCC/TCC.db`, que también se abre sólo con el permiso) y después la del usuario (`SystemPaths::hasFullDiskAccess`). Y macOS no suma la app sola a la lista: el botón abre Ajustes y además muestra la app elegida en el Finder para arrastrarla, y la franja dice qué hacer. Captura `diskSpace:cleanup-access` en castellano: la franja entra en dos renglones.
+[ Disk Space - En mac detecta el acceso total al disco y guia para darlo ]
+
+deploy.sh en macOS (Lega, 06/12): al instalar una tanda local, macOS 27 mostraba «App Update Required: this version of “Mighty Tools” includes a component that will not open in macOS 28». La app no tiene nada sólo Intel (todos sus binarios son universales y corre nativa): el aviso salía del self-test de la mitad x86_64 que `deploy.sh` corre con Rosetta, que macOS atribuye a la app (`ecosystemd`, `NOTIFICATION_SENT` para el bundle de `deploy/`). Ahora la mitad x86_64 se prueba sólo al publicar (`--publish`); el deploy local prueba arm64.
+[ Deploy mac - La mitad Intel se prueba solo al publicar ]
+
 Folder Switch en macOS (Lega, 06/12): al volver del Finder a PlateWorker, su campo SHOT quedaba con la carpeta del Finder. Causa: el reconocimiento de diálogos de archivos Qt aceptaba cualquier ventana de subrol AXDialog con un solo campo editable y un botón que empezara con Open/Save/Select; la ventana sin marco nativo de PlateWorker cumple las tres. Ahora además tiene que tener el botón de cerrar del sistema (AXCloseButton) y hasta 20 botones con título (`FolderSwitchLogic::looksLikeQtFileDialog`); no se descarta la ventana principal de la app, que puede serlo un QFileDialog abierto sin padre. Medido en la Mac: «Script to open» de Nuke 17 (con marco, 5 botones) sigue saltando a la carpeta del Finder; PlateWorker (sin marco, más de 40 botones) ya no se toca. Self-test: cinco casos nuevos.
 [ Folder Switch - En mac solo actua sobre dialogos de archivos de verdad ]
 

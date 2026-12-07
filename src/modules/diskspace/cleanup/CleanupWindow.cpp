@@ -659,7 +659,8 @@ void CleanupWindow::buildUi()
     access->setContentsMargins(16, 7, 16, 7);
     access->setSpacing(10);
     QLabel *accessText = Ui::label(I18n::tr("Private folders of macOS (Desktop, Documents, other apps' data...) are not "
-                                            "scanned. Give Full Disk Access to see everything."),
+                                            "scanned. To see everything, drag LGA Mighty Tools into the Full Disk Access "
+                                            "list and turn it on."),
                                    "accessText", m_accessStrip);
     accessText->setWordWrap(true);
     access->addWidget(accessText, 1);

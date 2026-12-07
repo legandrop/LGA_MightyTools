@@ -272,9 +272,12 @@ self_test_half() {
     return 1
 }
 
-# El release es universal y las dos mitades tienen que andar: el self-test corre con arm64 y con x86_64
-# (Rosetta). Si falla cualquiera, no se empaqueta ni se publica. Sin Rosetta la mitad x86_64 no se
-# puede probar: se avisa y se sigue.
+# El release es universal y las dos mitades tienen que andar: al publicar, el self-test corre con arm64 y
+# con x86_64 (Rosetta). Si falla cualquiera, no se empaqueta ni se publica. Sin Rosetta la mitad x86_64 no
+# se puede probar: se avisa y se sigue. En un deploy local (cada cambio) solo arm64: macOS 27 toma la corrida
+# con Rosetta como un componente Intel de la app y le muestra al usuario «App Update Required ... will not
+# open in macOS 28» (lo vio Lega el 2026-12-06 en una tanda local), aunque la app es universal. Al publicar
+# el aviso sigue saliendo una vez: es esperado.
 run_self_tests() {  # <.app>
     local bin="$1/Contents/MacOS/$APP_NAME"
     if [ ! -x "$bin" ]; then
@@ -284,7 +287,9 @@ run_self_tests() {  # <.app>
     echo "Self-test de las dos mitades del binario universal (--self-test, sin pantalla)..."
     if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = "1" ]; then
         self_test_half "arm64 nativo" "$bin" arch -arm64 || return 1
-        if arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
+        if [ "$PUBLISH" != "true" ]; then
+            echo "Deploy local: la mitad x86_64 se prueba al publicar (con Rosetta macOS avisa al usuario)."
+        elif arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
             self_test_half "x86_64 con Rosetta" "$bin" arch -x86_64 || return 1
         else
             echo "AVISO: no hay Rosetta en esta Mac: la mitad x86_64 NO se probo (softwareupdate --install-rosetta)."

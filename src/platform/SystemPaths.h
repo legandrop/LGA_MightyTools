@@ -59,7 +59,8 @@ QSet<QString> runningPrograms();
 QStringList scanExclusions();
 // macOS: la app tiene acceso total al disco. En Windows siempre true.
 bool hasFullDiskAccess();
-// macOS: abre Ajustes en Privacidad > Acceso total al disco. Inerte en una corrida automatizada.
+// macOS: abre Ajustes en Privacidad > Acceso total al disco y muestra la app en el Finder para arrastrarla a
+// la lista (macOS no la suma sola). Inerte en una corrida automatizada.
 void openFullDiskAccessSettings();
 
 // Abre el explorador de archivos con ese item seleccionado. Inerte en una corrida automatizada.

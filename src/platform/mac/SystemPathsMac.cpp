@@ -17,6 +17,7 @@
 #include <QStorageInfo>
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <cerrno>
 #include <fcntl.h>
 #include <libproc.h>
 #include <sys/xattr.h>
@@ -263,15 +264,27 @@ QStringList scanExclusions()
 
 bool hasFullDiskAccess()
 {
-    // La base de permisos del usuario solo se puede abrir con acceso total al disco; sin el, open falla
-    // con EPERM sin mostrar ningun cartel.
-    const QByteArray path = home("Library/Application Support/com.apple.TCC/TCC.db").toUtf8();
-    const int fd = open(path.constData(), O_RDONLY);
-    if (fd < 0) {
-        return false;
+    // Las bases de permisos (TCC) solo se pueden abrir con acceso total al disco; sin el, open falla con EPERM
+    // sin mostrar ningun cartel. Primero la del sistema: en macOS 27 la del usuario ya no existe
+    // (~/Library/Application Support/com.apple.TCC no esta) y, mirando solo esa, la app creia que nunca
+    // tenia el acceso aunque se lo dieran (Lega, 2026-12-06).
+    int missing = 0;
+    for (const QString &db : {QStringLiteral("/Library/Application Support/com.apple.TCC/TCC.db"),
+                              home("Library/Application Support/com.apple.TCC/TCC.db")}) {
+        const int fd = open(db.toUtf8().constData(), O_RDONLY);
+        if (fd >= 0) {
+            close(fd);
+            return true;
+        }
+        missing += errno == ENOENT ? 1 : 0;
     }
-    close(fd);
-    return true;
+    // Sin acceso, las dos dan EPERM. Si ninguna existe, macOS las movio y esta prueba ya no sirve: que se vea.
+    static bool warned = false;
+    if (missing == 2 && !warned) {
+        warned = true;
+        qWarning() << "[SystemPaths] No esta ninguna base de permisos (TCC.db): no se puede saber si hay acceso total al disco";
+    }
+    return false;
 }
 
 void openFullDiskAccessSettings()
@@ -282,6 +295,12 @@ void openFullDiskAccessSettings()
     }
     QProcess::startDetached(QStringLiteral("/usr/bin/open"),
                             {QStringLiteral("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")});
+    // macOS no suma la app sola a la lista: hay que arrastrarla (o elegirla con +). El Finder la muestra
+    // elegida para arrastrarla de ahi (Lega, 2026-12-06: «no aparece en la lista»).
+    QDir bundle(QCoreApplication::applicationDirPath()); // <app>.app/Contents/MacOS
+    if (bundle.cdUp() && bundle.cdUp() && bundle.path().endsWith(QLatin1String(".app"))) {
+        QProcess::startDetached(QStringLiteral("/usr/bin/open"), {QStringLiteral("-R"), bundle.path()});
+    }
 }
 
 void revealInFileManager(const QString &path)

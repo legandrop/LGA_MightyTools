@@ -411,7 +411,8 @@ abiertas siguen con la opción reversible indicada hasta que Lega diga otra cosa
   calibración. Sin plugin queda el macro calibrado de respaldo.
 - **D-43 · Disk Space en macOS: acceso total al disco** (2026-10-02, Lega). Para escanear la Mac entera,
   la ventana de limpieza pide una vez el acceso total al disco con una tarjeta y un botón que abre
-  Ajustes en el lugar justo (como DaisyDisk). Sin ese permiso escanea igual lo que no está protegido, sin
+  Ajustes en el lugar justo (como DaisyDisk) y muestra la app en el Finder para arrastrarla a la lista, porque
+  macOS no la suma sola (2026-12-06). Sin ese permiso escanea igual lo que no está protegido, sin
   carteles carpeta por carpeta, y lo protegido queda como «sin acceso».
 - **D-45 · macOS: sin «Interface size»** (2026-10-02, Lega). En la Mac la app va siempre al tamaño del
   diseño (el 0) y General no muestra el control. Qt en macOS dibuja mal el texto con una escala
