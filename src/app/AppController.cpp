@@ -232,6 +232,10 @@ AppController::AppController(const Options &options, QObject *parent)
 AppController::~AppController()
 {
     ToastActivation::setHandler(nullptr);
+    // Al apagar, los avisos de las herramientas ya no rearman el menu ni la bandeja: el controlador es hijo de
+    // la app y se destruye cuando QGuiApplication ya no existe, y rearmar el menu crea iconos (QPixmap), que
+    // aborta la app al salir (crash de macOS en cada cierre y cada actualizacion, 2026-12-06).
+    disconnect(m_host, nullptr, this, nullptr);
     // Primero las herramientas (sus paneles son hijos de la ventana), despues la ventana y el menu.
     m_host->shutdown();
     // Sin el filtro y con el puntero en nulo antes del delete: el Hide que manda ~QWidget no tiene que volver a

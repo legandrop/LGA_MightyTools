@@ -13,6 +13,8 @@ en_from: "1.53"
 ## Unreleased
 
 ## v1.55
+- [fixed] La app ya no se cierra con un error al salir ni al actualizarse.
+  en: The app no longer crashes when you quit it or when it updates.
 - [fixed][mac] Disk Space reconoce cuando ya le diste acceso total al disco y escanea todo; el botón Abrir Ajustes del Sistema también te muestra la app en el Finder para que la arrastres a la lista.
   en: Disk Space now recognizes when you have already given it Full Disk Access and scans everything; the Open Settings button also shows the app in Finder so you can drag it into the list.
 - [fixed][mac] Folder Switch ya no escribe la carpeta del Finder en un campo de otra app que se parecía a un diálogo de archivos; en los diálogos de abrir y guardar, también los de Nuke, sigue igual.

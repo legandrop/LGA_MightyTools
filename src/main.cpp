@@ -557,6 +557,12 @@ int main(int argc, char *argv[])
     QTimer::singleShot(0, qApp, pollTray);
 
     const int code = app.exec();
+    // El controlador se destruye ACA, con la app entera viva. Como hijo de la app se destruia adentro de
+    // ~QApplication, ya sin qApp ni QGuiApplication: apagar las herramientas rearmaba el menu con iconos
+    // (QPixmap aborta) y removeEventFilter sobre qApp daba SIGSEGV. En la Mac, un crash en cada salida y en cada
+    // actualizacion (2026-12-06).
+    delete controller;
+    controller = nullptr;
     ToastActivation::stopListening();
     return code;
 }
