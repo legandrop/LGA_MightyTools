@@ -31,6 +31,26 @@ bool shouldAutoSwitch(bool autoSwitchOn, bool masterOn, bool managerFresh, bool 
                       bool alreadySwitchedThisDialog);
 
 // ------------------------------------------------------------------------------------------------
+// macOS: si una ventana de otra app es un dialogo de archivos Qt (el navegador de Nuke) y no una ventana
+// cualquiera que se le parece. Lo que se lee por Accesibilidad, sin AX para poder probarlo en --self-test.
+struct QtDialogTraits
+{
+    bool dialogSubrole = false;  // AXSubrole == AXDialog
+    bool hasCloseButton = false;  // tiene el boton de cerrar del sistema (AXCloseButton): ventana con marco
+    int editableFields = 0;       // campos de texto editables (sin los de un combo, una fila o una celda)
+    int buttons = 0;              // botones con titulo
+    bool acceptButton = false;    // uno de esos empieza con Open/Save/Choose/Select/Abrir/Guardar
+};
+// Medido en la Mac (2026-12-06): «Script to open» de Nuke 17 es AXDialog modal, con AXCloseButton, no es la
+// ventana principal (lo es «Untitled - NukeX»), 1 campo editable y 5 botones (Cancel, +, edit, -, Open). La
+// ventana de PlateWorker tambien es AXDialog con 1 campo y un boton «Save…», pero sin marco nativo (sin
+// AXCloseButton) y con mas de 40 botones: Folder Switch le escribia la carpeta del Finder en su campo SHOT.
+// Un dialogo de archivos tiene que cumplir todo. No se descarta la ventana principal de la app: un QFileDialog
+// abierto sin padre (una herramienta de PySide) puede serlo.
+inline constexpr int kMaxQtDialogButtons = 20;
+bool looksLikeQtFileDialog(const QtDialogTraits &traits);
+
+// ------------------------------------------------------------------------------------------------
 // Medicion de llamadas sincronas a COM/UI Automation (plan, seccion 11: "COM y UI Automation son
 // sincronas en el hilo de UI... si alguna tarda, van con timeout o a un hilo"). Ahora que Folder
 // Switch comparte proceso con las otras herramientas, una de estas llamadas trabada congela toda la

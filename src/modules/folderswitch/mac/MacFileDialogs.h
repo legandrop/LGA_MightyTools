@@ -15,8 +15,10 @@
 //  - Nativo (NSOpenPanel/NSSavePanel de cualquier app): la ventana, o una hoja de ella, trae el
 //    AXIdentifier "open-panel" o "save-panel". Se le lleva la carpeta con Cmd+Shift+G ("Ir a la
 //    carpeta"), la ruta en el campo que queda con el foco, y Return.
-//  - Qt (el navegador de Nuke, "Script to open"): ventana de subrole AXDialog con un solo campo de texto
-//    editable y un boton Open/Save/... Se le escribe la ruta menos el ultimo caracter por Accesibilidad
+//  - Qt (el navegador de Nuke, "Script to open"): ventana de subrole AXDialog con marco nativo, con un solo
+//    campo de texto editable, pocos botones y uno Open/Save/...
+//    (FolderSwitchLogic::looksLikeQtFileDialog: sin el marco ni el tope de botones, la ventana de PlateWorker, que
+//    tambien es AXDialog, pasaba por un dialogo y le escribia la carpeta del Finder en un campo). Se le escribe la ruta menos el ultimo caracter por Accesibilidad
 //    y ese caracter se tipea, para que el dialogo registre la edicion y navegue (igual que UiaSwitcher
 //    en Windows).
 //  - El Finder no expone su carpeta por Accesibilidad (AXDocument vacio): se pregunta por Apple Events,

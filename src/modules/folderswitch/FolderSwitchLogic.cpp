@@ -18,6 +18,12 @@ bool shouldAutoSwitch(bool autoSwitchOn, bool masterOn, bool managerFresh, bool 
     return autoSwitchOn && masterOn && managerFresh && isPendingReturn;
 }
 
+bool looksLikeQtFileDialog(const QtDialogTraits &traits)
+{
+    return traits.dialogSubrole && traits.hasCloseButton && traits.editableFields == 1
+           && traits.acceptButton && traits.buttons <= kMaxQtDialogButtons;
+}
+
 void logCallTiming(const char *operation, qint64 elapsedMs)
 {
     qDebug().noquote() << QStringLiteral("[folderSwitch] %1 %2 ms").arg(QLatin1String(operation)).arg(elapsedMs);

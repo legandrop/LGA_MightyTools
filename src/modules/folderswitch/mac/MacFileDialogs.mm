@@ -109,30 +109,46 @@ void collectQtDialogParts(AXUIElementRef element, NSString *parentRole, int dept
     }
 }
 
-// El campo de la ruta de un dialogo de archivos Qt (Nuke), retenido, o nullptr si la ventana no es uno: un dialogo
-// con UN solo campo editable y un boton de los que cierran un dialogo de archivos (la misma lista que
-// WindowUtils en Windows).
+bool hasAttributeElement(AXUIElementRef element, CFStringRef attribute)
+{
+    CFTypeRef value = nullptr;
+    if (AXUIElementCopyAttributeValue(element, attribute, &value) != kAXErrorSuccess || !value) {
+        return false;
+    }
+    CFRelease(value);
+    return true;
+}
+
+// El campo de la ruta de un dialogo de archivos Qt (Nuke), retenido, o nullptr si la ventana no es uno. Decide
+// FolderSwitchLogic::looksLikeQtFileDialog: dialogo con marco nativo, con UN solo campo editable, pocos botones y
+// uno de los que cierran un dialogo de archivos (la misma lista que WindowUtils en Windows).
 std::shared_ptr<const void> qtPathField(AXUIElementRef window)
 {
-    if (![stringAttribute(window, kAXSubroleAttribute) isEqualToString:@"AXDialog"]) {
+    FolderSwitchLogic::QtDialogTraits traits;
+    traits.dialogSubrole = [stringAttribute(window, kAXSubroleAttribute) isEqualToString:@"AXDialog"];
+    if (!traits.dialogSubrole) {
         return nullptr;
+    }
+    traits.hasCloseButton = hasAttributeElement(window, kAXCloseButtonAttribute);
+    if (!traits.hasCloseButton) {
+        return nullptr; // antes de recorrer la ventana entera
     }
     NSMutableArray *fields = [NSMutableArray array];
     NSMutableArray *buttons = [NSMutableArray array];
     collectQtDialogParts(window, nil, 0, fields, buttons);
-    if (fields.count != 1) {
-        return nullptr;
-    }
+    traits.editableFields = static_cast<int>(fields.count);
+    traits.buttons = static_cast<int>(buttons.count);
     static NSArray *const kAccept = @[@"open", @"save", @"choose", @"select", @"abrir", @"guardar"];
     for (NSString *title in buttons) {
         for (NSString *accept in kAccept) {
-            if ([title hasPrefix:accept]) {
-                // Retenido: el arreglo que lo tiene se libera al salir.
-                return retained((__bridge AXUIElementRef)fields.firstObject);
-            }
+            traits.acceptButton = traits.acceptButton || [title hasPrefix:accept];
         }
     }
-    return nullptr;
+    if (!FolderSwitchLogic::looksLikeQtFileDialog(traits)) {
+        return nullptr;
+    }
+    // Retenido: el arreglo que lo tiene se libera al salir.
+    return retained((__bridge AXUIElementRef)fields.firstObject);
 }
 
 // Teclas con los modificadores EXPLICITOS: el usuario puede seguir apretando los del atajo (Cmd+Alt+O) y

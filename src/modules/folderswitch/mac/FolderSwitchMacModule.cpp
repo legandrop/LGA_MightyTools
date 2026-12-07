@@ -634,6 +634,30 @@ void folderSwitchSelfTest(const std::function<void(bool, const QString &)> &chec
     check(!shouldAutoSwitch(true, false, true, true, false), QStringLiteral("mac: en pausa -> no cambia"));
     check(!shouldAutoSwitch(false, true, true, true, false), QStringLiteral("mac: sin cambio automatico -> no cambia"));
     check(!shouldAutoSwitch(true, true, true, true, true), QStringLiteral("mac: ya se le cambio -> no repite"));
+    // Dialogo de archivos Qt: lo medido en Nuke 17 («Script to open») y en PlateWorker (2026-12-06).
+    using FolderSwitchLogic::QtDialogTraits;
+    using FolderSwitchLogic::looksLikeQtFileDialog;
+    QtDialogTraits nuke;
+    nuke.dialogSubrole = true;
+    nuke.hasCloseButton = true;
+    nuke.editableFields = 1;
+    nuke.buttons = 5;
+    nuke.acceptButton = true;
+    check(looksLikeQtFileDialog(nuke), QStringLiteral("mac: el navegador de Nuke es un dialogo de archivos"));
+    QtDialogTraits plateWorker = nuke;
+    plateWorker.hasCloseButton = false;
+    plateWorker.buttons = 45;
+    check(!looksLikeQtFileDialog(plateWorker), QStringLiteral("mac: la ventana de PlateWorker no es un dialogo de archivos"));
+    QtDialogTraits frameless = nuke;
+    frameless.hasCloseButton = false;
+    check(!looksLikeQtFileDialog(frameless), QStringLiteral("mac: una ventana sin marco nativo no es un dialogo de archivos"));
+    // Un QFileDialog abierto sin padre (PySide) puede ser la ventana principal de su app: igual es un dialogo.
+    QtDialogTraits crowded = nuke;
+    crowded.buttons = FolderSwitchLogic::kMaxQtDialogButtons + 1;
+    check(!looksLikeQtFileDialog(crowded), QStringLiteral("mac: una ventana llena de botones no es un dialogo de archivos"));
+    QtDialogTraits twoFields = nuke;
+    twoFields.editableFields = 2;
+    check(!looksLikeQtFileDialog(twoFields), QStringLiteral("mac: con dos campos no se sabe cual es la ruta"));
     check(FolderSwitchState::sameFolder(QStringLiteral("/Users/x/Desktop/"), QStringLiteral("/Users/x/Desktop")),
           QStringLiteral("mac: la barra final no cuenta como otra carpeta"));
     FolderSwitchState state;

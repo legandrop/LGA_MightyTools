@@ -2,6 +2,9 @@
 
 v1.55:
 
+Folder Switch en macOS (Lega, 06/12): al volver del Finder a PlateWorker, su campo SHOT quedaba con la carpeta del Finder. Causa: el reconocimiento de diálogos de archivos Qt aceptaba cualquier ventana de subrol AXDialog con un solo campo editable y un botón que empezara con Open/Save/Select; la ventana sin marco nativo de PlateWorker cumple las tres. Ahora además tiene que tener el botón de cerrar del sistema (AXCloseButton) y hasta 20 botones con título (`FolderSwitchLogic::looksLikeQtFileDialog`); no se descarta la ventana principal de la app, que puede serlo un QFileDialog abierto sin padre. Medido en la Mac: «Script to open» de Nuke 17 (con marco, 5 botones) sigue saltando a la carpeta del Finder; PlateWorker (sin marco, más de 40 botones) ya no se toca. Self-test: cinco casos nuevos.
+[ Folder Switch - En mac solo actua sobre dialogos de archivos de verdad ]
+
 Bump: el bump confirma un salto a la mayor siguiente salvo desde la .90, Supr y las flechas ya no cuentan como "si" en sus preguntas, y en la Mac el wrapper prueba tambien los runtimes propios de cada app. Copia sin cambios de la pieza de la Base.
 [ Bump - Arreglos de la pieza de la Base ]
 
