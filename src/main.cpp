@@ -561,8 +561,10 @@ int main(int argc, char *argv[])
     // ~QApplication, ya sin qApp ni QGuiApplication: apagar las herramientas rearmaba el menu con iconos
     // (QPixmap aborta) y removeEventFilter sobre qApp daba SIGSEGV. En la Mac, un crash en cada salida y en cada
     // actualizacion (2026-12-06).
-    delete controller;
+    // En nulo antes del delete: un pedido de otra copia que llegara mientras se apaga no lo encuentra a medias.
+    AppController *closing = controller;
     controller = nullptr;
+    delete closing;
     ToastActivation::stopListening();
     return code;
 }

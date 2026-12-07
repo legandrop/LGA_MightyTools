@@ -2,6 +2,9 @@
 
 v1.55:
 
+Salida de la app, ajuste de la revisión: `main` pone el puntero del controlador en nulo antes de borrarlo, así un pedido de otra copia (`--quit`) que llegara mientras se apaga no lo encuentra a medio destruir.
+[ App - El controlador se suelta antes de borrarlo al salir ]
+
 Salida de la app (visto el 06/12 en la Mac, con crash reports desde el 01/12): cada vez que la app se cerraba (Quit, una actualización, un reemplazo de la instalada) macOS registraba un crash. El controlador era hijo de la aplicación y se destruía adentro de `~QApplication`, sin `qApp` ni `QGuiApplication`: al apagar las herramientas, el aviso `moduleDestroyed` rearmaba el menú de la bandeja con íconos (`QPixmap` abortaba, SIGABRT) y, sin eso, `removeEventFilter` sobre `qApp` daba SIGSEGV. Ahora `main` borra el controlador al volver de `exec()`, con la app viva, y el destructor deja de escuchar al `ModuleHost` antes de apagar las herramientas. Probado en la Mac con la instalada: dos salidas seguidas sin crash report. Windows comparte el cambio y no se probó ahí.
 [ App - Ya no se cae al cerrarse ]
 
