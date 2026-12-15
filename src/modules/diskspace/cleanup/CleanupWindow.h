@@ -3,6 +3,7 @@
 
 #include "modules/diskspace/DiskSpace.h"
 #include "modules/diskspace/cleanup/BackgroundTask.h"
+#include "modules/diskspace/cleanup/CleanupExport.h"
 #include "modules/diskspace/cleanup/CleanupJob.h"
 #include "modules/diskspace/cleanup/CleanupModel.h"
 #include "modules/diskspace/cleanup/DeleteGuard.h"
@@ -141,6 +142,7 @@ private:
         qint64 bytes = 0;
         qint64 files = 0;
         qint64 modified = 0; ///< ultimo cambio (segundos desde 1970)
+        qint64 delta = 0;    ///< What changed: cuanto cambio su peso
     };
     struct FileRow
     {
@@ -211,8 +213,17 @@ private:
     QList<Picked> pickedItems() const;
     // Lo elegido sin lo que cuelga de otra carpeta elegida (ya viaja con ella): lo que de verdad se borra.
     QList<Picked> topPickedItems() const;
+    // Muestra en el explorador todo lo elegido (hasta kRevealMax), no solo lo primero.
     void revealPicked();
-    // "Export for AI...": lo elegido para borrar, como texto con la pregunta hecha (copiar o guardar).
+    // El doble click: esa fila, sea lo que sea lo demas elegido.
+    void revealRow(const QString &rowId);
+    void revealPaths(const QStringList &paths);
+    // What changed: despliega o pliega una zona.
+    void toggleZone(const QString &rowId);
+    // What changed como lista para exportar: entera (cada zona y lo suyo) o solo lo elegido.
+    QList<CleanupExport::Entry> changeEntries(bool *picked, int *omitted) const;
+    // "Export for AI...": lo elegido para borrar (o, en What changed, lo que cambio), como texto con la
+    // pregunta hecha (copiar o guardar).
     void exportForAi();
     // Un aviso corto en la barra de abajo, que se va solo.
     void flash(const QString &text, bool error = false);
@@ -282,6 +293,10 @@ private:
     int m_folderColumns = -1;           ///< 0 completas, 1 escaneando (para no rearmarlas en cada refresco)
     QList<ScanSnapshot::Change> m_changes;
     qint64 m_usedDelta = 0;
+    QHash<QString, Picked> m_changeRows; ///< id de fila (la ruta) -> que es
+    // Zonas de What changed que el usuario desplego o plego (al reves de como vienen: abiertas las de
+    // pocas filas, plegadas las de muchas).
+    QSet<QString> m_zoneToggled;
 
     TitleBar *m_titleBar = nullptr;
     QAbstractButton *m_driveButton = nullptr;
@@ -305,6 +320,7 @@ private:
     QLabel *m_actionText = nullptr;
     QPushButton *m_actionPrimary = nullptr;
     QPushButton *m_actionReveal = nullptr;
+    QPushButton *m_actionReview = nullptr; ///< What changed: abre Folders en la carpeta elegida
     QPushButton *m_actionTrash = nullptr;
     QPushButton *m_actionDelete = nullptr;
     QPushButton *m_actionCompare = nullptr;

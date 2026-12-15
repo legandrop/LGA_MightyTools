@@ -45,6 +45,10 @@ struct Entry
     QString group;       ///< "Safe to delete" / "Yours to decide"; vacio en lo elegido a mano
     bool isDir = true;
     bool partial = false; ///< solo se le borra una parte (lo viejo de la carpeta temporal)
+    // ---- Solo en la lista de "What changed".
+    qint64 delta = 0;        ///< cuanto cambio su peso (con signo)
+    bool inZone = false;     ///< cuelga de la zona que la precede en la lista
+    bool skipInside = false; ///< una zona con sus carpetas listadas abajo: no se le lista lo de adentro
     // Lo mas pesado que tiene adentro, de mayor a menor, y lo que quedo sin listar.
     QList<Child> inside;
     int restCount = 0;
@@ -59,6 +63,16 @@ struct Request
     qint64 totalBytes = 0;
     QDateTime when;
     QList<Entry> entries;
+    // ---- "What changed": la lista de lo que cambio entre dos escaneos, con otra pregunta (que es y como
+    // recuperar el espacio). Las entradas van en el orden en que se muestran: cada zona y, debajo, lo suyo.
+    bool changes = false;
+    bool picked = false;  ///< solo lo elegido en la lista (y no toda)
+    QDateTime since;      ///< el escaneo con el que se compara
+    qint64 usedDelta = 0; ///< lo que cambio lo usado del disco, segun el sistema
+    int omitted = 0;      ///< cambios mas chicos que quedaron fuera de la lista
+    // ---- El mapa del disco: las carpetas mas pesadas con la fecha de su ultimo cambio, para preguntar que
+    // se puede borrar o achicar (lo que hace falta para que un asistente opine sin recorrer el disco).
+    bool map = false;
 };
 
 // Cuantas carpetas llevan el detalle de lo que tienen adentro (las mas pesadas) y cuanto de cada una.
@@ -66,12 +80,23 @@ constexpr int kDetailedEntries = 15;
 constexpr int kChildrenPerEntry = 12;
 // Tope de secciones de detalle (una seleccion de cientos de carpetas no arma un archivo interminable).
 constexpr int kSectionLimit = 60;
+// Tope de filas de la lista de "What changed" (de cada zona entran primero las que mas cambiaron).
+constexpr int kChangeRows = 200;
 
 // ---- Armado de las entradas.
 // Lo tildado en "Clean up" (lo que borraria el boton), sin lo bloqueado ni lo que solo informa.
 QList<Entry> entriesForChecked(const QList<Cleanup::Category> &categories);
 // Algo elegido a mano en Folders o en Largest files.
 Entry entryForPath(const QString &path, bool isDir, qint64 bytes, qint64 files, qint64 newest);
+// Una carpeta de "What changed". Sin `path` (lo que una zona no explica), `label` dice que es.
+Entry entryForChange(const QString &path, qint64 delta, qint64 bytes, const QString &label = QString());
+// El mapa del disco: las carpetas mas pesadas del arbol del escaneo (se baja por las que mas pesan, hasta
+// kMapRows; ninguna de menos de kMapMinBytes), ordenadas por ruta: cada una queda debajo de su madre.
+constexpr int kMapRows = 150;
+constexpr qint64 kMapMinBytes = 1024LL * 1024 * 1024;
+QList<Entry> entriesForMap(ScanEngine &engine);
+// Completa archivos y ultimo cambio de las entradas con ruta, desde el arbol del escaneo.
+void fillTreeFacts(QList<Entry> &entries, ScanEngine &engine);
 // Completa "lo mas pesado adentro" de las entradas mas pesadas (kDetailedEntries): las subcarpetas salen
 // del arbol del escaneo y los archivos se listan del disco en el momento.
 void detail(QList<Entry> &entries, ScanEngine &engine);

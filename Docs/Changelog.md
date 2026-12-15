@@ -2,6 +2,9 @@
 
 v1.55:
 
+Disk Space, «What changed» y exportar (Lega, 15/12: la pestaña era pobre, no se podía sacar la lista para un asistente y «Show in Finder» andaba a medias). La lista de cambios era de solo lectura: nada se elegía. Ahora zonas y carpetas se eligen, las zonas se pliegan (las de más de 12 filas vienen plegadas: 64 copias temporales iguales ya no tapan el resto) y la barra ofrece «Export for AI...», «Show in Folders» y «Show in Finder». «Export for AI...» suma dos listas: lo que cambió entre dos escaneos (`changesMarkdown`) y, desde Folders sin nada elegido, el mapa de las carpetas más pesadas con archivos y último cambio (`entriesForMap`, `mapMarkdown`); las dos avisan que las copias que comparten espacio cuentan enteras. «Show in Finder» mostraba solo lo primero elegido, también con doble click en otra fila, y no hacía nada con lo oculto o lo borrado: `revealInFileManager` recibe la lista, en mac va por `NSWorkspace` (`RevealMac.mm`) y devuelve cuántas rutas ya no existían. La parte de Windows compila en el CI y no se probó a mano. `--simulate-action diskSpace:cleanup-export <raíz> <salida> map` escribe el mapa.
+[ Disk Space - What changed se elige, se pliega y se exporta; mapa del disco y Show in Finder con todo lo elegido ]
+
 Salida de la app, ajuste de la revisión: `main` pone el puntero del controlador en nulo antes de borrarlo, así un pedido de otra copia (`--quit`) que llegara mientras se apaga no lo encuentra a medio destruir.
 [ App - El controlador se suelta antes de borrarlo al salir ]
 

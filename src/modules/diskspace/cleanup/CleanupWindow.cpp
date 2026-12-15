@@ -61,6 +61,8 @@ constexpr int kFilesPerFolder = 200;   ///< archivos que se listan al desplegar 
 constexpr qint64 kUnreadableMin = 100LL * 1024 * 1024;
 constexpr qint64 kChangeMin = ScanSnapshot::kMinBytes;
 constexpr qint64 kBaselineAgeSecs = 3600; ///< un resumen mas nuevo que esto no se toma como referencia
+constexpr int kZoneOpenRows = 12; ///< What changed: una zona con mas filas que esto viene plegada
+constexpr int kRevealMax = 10;    ///< cuantas cosas elegidas se muestran a la vez en el explorador
 
 // "4.69 M" o "284,000": cantidad de archivos para la cabecera.
 QString countText(quint64 count)
@@ -729,7 +731,8 @@ void CleanupWindow::buildUi()
     m_changeBar = new ChangeShareBar(changesPage);
     changesLayout->addWidget(m_changeBar);
     m_changesList = new SizeListView(changesPage);
-    m_changesList->setTree(false);
+    // Con flecha: cada zona se pliega (las de muchas carpetas vienen plegadas).
+    m_changesList->setTree(true);
     m_changesList->setColumns(I18n::trc("column", "Folder"), {{I18n::trc("column", "Change"), 96, SizeListColumn::Kind::Size},
                                                               {I18n::trc("column", "Size now"), 84, SizeListColumn::Kind::Text}});
     changesLayout->addWidget(m_changesList, 1);
@@ -755,6 +758,8 @@ void CleanupWindow::buildUi()
     m_actionReveal = Ui::button(I18n::tr("Show in Explorer"), QString(), QStringLiteral("sm"), bar);
 #endif
     Ui::setIcon(m_actionReveal, Icon::Reveal, Theme::color(Theme::kText), 13);
+    // What changed: la carpeta elegida, en Folders (ahi se ve lo que tiene adentro y se puede borrar).
+    m_actionReview = Ui::button(I18n::tr("Show in Folders"), QString(), QStringLiteral("sm"), bar);
 #ifdef Q_OS_MACOS
     m_actionTrash = Ui::button(I18n::tr("Move to Trash"), QString(), QStringLiteral("sm"), bar);
 #else
@@ -768,11 +773,14 @@ void CleanupWindow::buildUi()
     Ui::setIcon(m_actionCompare, Icon::ChevronDown, Theme::color(Theme::kText), 11);
     m_actionCompare->setLayoutDirection(Qt::RightToLeft);
     m_actionPrimary = Ui::button(QString(), QStringLiteral("primary"), QString(), bar);
-    for (QPushButton *button : {m_actionExport, m_actionReveal, m_actionTrash, m_actionDelete, m_actionCompare, m_actionPrimary}) {
+    for (QPushButton *button :
+         {m_actionExport, m_actionReview, m_actionReveal, m_actionTrash, m_actionDelete, m_actionCompare, m_actionPrimary}) {
         actions->addWidget(button, 0, Qt::AlignVCenter);
     }
     root->addWidget(bar);
 
+    // Plegar una zona de What changed tampoco toca el disco.
+    connect(m_changesList, &SizeListView::expanderClicked, this, &CleanupWindow::toggleZone);
     // Ordenar no toca el disco: anda tambien en la captura (la sonda lo usa; ahi nada hace click).
     for (const Tab tab : {Folders, Files, Changes}) {
         connect(listForTab(tab), &SizeListView::sortRequested, this, [this, tab](int column) { sortList(tab, column); });
@@ -825,15 +833,21 @@ void CleanupWindow::buildUi()
     connect(m_cleanPane, &CleanupPane::removeRuleRequested, this, &CleanupWindow::removeFolderRule);
 
     connect(m_folders, &SizeListView::expanderClicked, this, &CleanupWindow::toggleFolder);
-    for (SizeListView *list : {m_folders, m_files}) {
+    for (SizeListView *list : {m_folders, m_files, m_changesList}) {
         connect(list, &SizeListView::selectionChanged, this, [this]() {
             m_notice.clear();
             m_flash.clear();
             refreshActionBar();
         });
-        connect(list, &SizeListView::activated, this, [this](const QString &) { revealPicked(); });
+        connect(list, &SizeListView::activated, this, &CleanupWindow::revealRow);
     }
     connect(m_actionReveal, &QPushButton::clicked, this, &CleanupWindow::revealPicked);
+    connect(m_actionReview, &QPushButton::clicked, this, [this]() {
+        const QList<Picked> items = pickedItems();
+        if (m_tabs->current() == Changes && items.size() == 1 && !busy()) {
+            reviewPath(items.first().path);
+        }
+    });
     connect(m_actionTrash, &QPushButton::clicked, this, [this]() { deletePicked(true); });
     connect(m_actionDelete, &QPushButton::clicked, this, [this]() { deletePicked(false); });
     connect(m_actionCompare, &QPushButton::clicked, this, &CleanupWindow::showCompareMenu);
@@ -903,6 +917,9 @@ void CleanupWindow::startScan()
     m_folderRows.clear();
     m_fileRows.clear();
     m_changes.clear();
+    m_changeRows.clear();
+    m_zoneToggled.clear();
+    m_changesList->clearSelection();
     m_baseline = ScanSnapshot();
     m_snapshot = ScanSnapshot();
     m_baselines.clear();
@@ -1453,6 +1470,7 @@ void CleanupWindow::refreshChanges()
     // contiene a otra) mas "Other folders in ...", asi la columna suma sin contar nada dos veces. Al final,
     // lo que ninguna zona explica. Columnas: 0 Change (con signo), 1 Size now.
     QList<SizeListRow> rows;
+    m_changeRows.clear();
     QList<ScanSnapshot::Zone> zones = ScanSnapshot::zones(m_changes);
     const bool byName = m_changeSort.column == SizeListView::kNameColumn;
     const int column = m_changeSort.column;
@@ -1492,10 +1510,32 @@ void CleanupWindow::refreshChanges()
         head.detail = name.detail;
         head.tooltip = zone.top.path;
         head.heading = true;
-        head.selectable = false;
         head.tone = zone.top.delta > 0 ? 1 : 2;
         head.cells = {signedSize(zone.top.delta), DiskSpace::formatSize(zone.top.bytes)};
+        const auto picked = [](const ScanSnapshot::Change &change) {
+            Picked item;
+            item.isDir = true;
+            item.path = change.path;
+            item.bytes = change.bytes;
+            item.delta = change.delta;
+            return item;
+        };
+        m_changeRows.insert(head.id, picked(zone.top));
+        // Una zona con muchas carpetas (decenas de copias temporales iguales) viene plegada: lo que se ve
+        // primero es donde crecio el disco, no una pantalla de filas iguales.
+        const bool hasRest = qAbs(zone.rest) >= kChangeMin;
+        const int inside = int(zone.leaves.size()) + (hasRest ? 1 : 0);
+        const bool open = inside > 0 && ((inside <= kZoneOpenRows) != m_zoneToggled.contains(zone.top.path));
+        if (inside > 0) {
+            head.expander = open ? SizeListRow::Expander::Open : SizeListRow::Expander::Closed;
+            if (!open && !zone.leaves.isEmpty()) {
+                head.note = zone.leaves.size() == 1 ? I18n::tr("1 folder") : I18n::tr("%1 folders").arg(zone.leaves.size());
+            }
+        }
         rows.append(head);
+        if (!open) {
+            continue;
+        }
         for (const ScanSnapshot::Change &leaf : zone.leaves) {
             QString relative = leaf.path.mid(zone.top.path.size());
             while (relative.startsWith(QDir::separator())) {
@@ -1508,12 +1548,12 @@ void CleanupWindow::refreshChanges()
             row.prefix = split.first;
             row.name = split.second;
             row.tooltip = leaf.path;
-            row.selectable = false;
             row.tone = leaf.delta > 0 ? 1 : 2;
             row.cells = {signedSize(leaf.delta), DiskSpace::formatSize(leaf.bytes)};
+            m_changeRows.insert(row.id, picked(leaf));
             rows.append(row);
         }
-        if (qAbs(zone.rest) >= kChangeMin) {
+        if (hasRest) {
             const QString where = name.detail.isEmpty() ? splitLast(name.label).second : name.label;
             SizeListRow rest;
             rest.id = QStringLiteral("rest:") + zone.top.path;
@@ -1601,6 +1641,12 @@ QList<CleanupWindow::Picked> CleanupWindow::pickedItems() const
                 items.append(picked);
             }
         }
+    } else if (m_tabs->current() == Changes) {
+        for (const QString &id : m_changesList->selectedIds()) {
+            if (m_changeRows.contains(id)) {
+                items.append(m_changeRows.value(id));
+            }
+        }
     }
     return items;
 }
@@ -1610,6 +1656,7 @@ void CleanupWindow::refreshActionBar()
     const QString label = m_driveKnown ? m_drive.label : DiskSpace::labelForRoot(m_root, QString());
     QString text;
     bool reveal = false;
+    bool review = false;
     bool trash = false;
     bool remove = false;
     bool compare = false;
@@ -1662,9 +1709,24 @@ void CleanupWindow::refreshActionBar()
         }
     } else if (tab == Changes) {
         if (m_scanState == ScanState::Complete && m_baseline.isValid()) {
-            const QString delta = (m_usedDelta >= 0 ? QStringLiteral("+") : QStringLiteral("−")) + DiskSpace::formatSize(qAbs(m_usedDelta));
-            text = I18n::tr("%1 since the scan from %2").arg(strong(delta), dayTimeText(m_baseline.takenAt, QDateTime::currentDateTime()));
+            const QList<Picked> items = pickedItems();
+            if (items.isEmpty()) {
+                text = I18n::tr("%1 since the scan from %2")
+                           .arg(strong(signedSize(m_usedDelta)), dayTimeText(m_baseline.takenAt, QDateTime::currentDateTime()));
+            } else {
+                // Una zona y una carpeta suya elegidas a la vez no suman dos veces.
+                qint64 delta = 0;
+                for (const Picked &item : topPickedItems()) {
+                    delta += item.delta;
+                }
+                text = strong(I18n::tr("%1 selected · %2").arg(items.size()).arg(signedSize(delta)));
+                reveal = true;
+                review = items.size() == 1;
+            }
             compare = true;
+            // Sin nada elegido se exporta la lista entera; con algo elegido, eso.
+            exportShown = true;
+            exportEnabled = !m_changes.isEmpty();
         }
     } else {
         const QList<Picked> items = pickedItems();
@@ -1680,6 +1742,9 @@ void CleanupWindow::refreshActionBar()
                 hint = I18n::tr("The list is usable while it fills in. Sizes grow as folders are counted.");
             }
             text = QStringLiteral("<span style=\"color:%1\">%2</span>").arg(Theme::hex(Theme::kTextFaint), hint);
+            // Folders sin nada elegido: se exporta el mapa del disco (lo mas pesado y de cuando es).
+            exportShown = tab == Folders;
+            exportEnabled = m_capture || m_scanState == ScanState::Complete;
         } else {
             qint64 total = 0;
             bool viewOnly = false;
@@ -1724,6 +1789,7 @@ void CleanupWindow::refreshActionBar()
     m_actionExport->setVisible(exportShown);
     m_actionExport->setEnabled(exportEnabled);
     m_actionReveal->setVisible(reveal);
+    m_actionReview->setVisible(review);
     m_actionTrash->setVisible(trash);
     m_actionTrash->setEnabled(trashEnabled);
     m_actionDelete->setVisible(remove);
@@ -1894,6 +1960,7 @@ void CleanupWindow::showCompareMenu()
     const int index = chosen->data().toInt();
     if (index >= 0 && index < m_baselines.size()) {
         setBaseline(m_baselines.at(index), changesBetween(m_baselines.at(index), m_snapshot));
+        m_zoneToggled.clear(); // otra comparacion, otras zonas: vuelven a como vienen
         refreshChanges();
         refreshActionBar();
     }
@@ -1966,20 +2033,52 @@ void CleanupWindow::exportForAi()
         for (const Picked &item : topPickedItems()) {
             request.entries.append(CleanupExport::entryForPath(item.path, item.isDir, item.bytes, item.files, item.modified));
         }
+    } else if (tab == Changes) {
+        if (m_scanState != ScanState::Complete || !m_baseline.isValid()) {
+            return;
+        }
+        request.changes = true;
+        request.since = m_baseline.takenAt;
+        request.usedDelta = m_usedDelta;
+        request.entries = changeEntries(&request.picked, &request.omitted);
+        CleanupExport::fillTreeFacts(request.entries, *m_engine);
+    }
+    // Folders sin nada elegido: el mapa del disco (lo mas pesado y de cuando es), para preguntar que borrar.
+    if (tab == Folders && request.entries.isEmpty() && m_scanState == ScanState::Complete) {
+        request.map = true;
+        request.entries = CleanupExport::entriesForMap(*m_engine);
     }
     if (request.entries.isEmpty()) {
         return;
     }
     // Lo que tienen adentro las carpetas mas pesadas: es lo que le permite al asistente opinar.
-    CleanupExport::detail(request.entries, *m_engine);
+    if (!request.map) {
+        CleanupExport::detail(request.entries, *m_engine);
+    }
     request.driveLabel = m_drive.label;
     request.system = QSysInfo::prettyProductName();
     request.freeBytes = m_drive.freeBytes;
     request.totalBytes = m_drive.totalBytes;
-    request.when = QDateTime::currentDateTime();
+    request.when = request.changes && m_snapshot.isValid() ? m_snapshot.takenAt
+                                                             : (request.map && m_scannedAt.isValid() ? m_scannedAt : QDateTime::currentDateTime());
 
     const QPointer<CleanupWindow> self(this);
-    QDialog *dialog = CleanupDialogs::exportForAi(this, int(request.entries.size()), DiskSpace::formatSize(CleanupExport::totalBytes(request)));
+    int folders = 0;
+    qint64 pickedDelta = 0;
+    for (const CleanupExport::Entry &entry : request.entries) {
+        folders += entry.path.isEmpty() ? 0 : 1;
+        pickedDelta += entry.inZone ? 0 : entry.delta;
+    }
+    QDialog *dialog = nullptr;
+    if (request.changes) {
+        dialog = CleanupDialogs::exportForAi(this, folders, signedSize(request.picked ? pickedDelta : m_usedDelta), CleanupDialogs::ExportChanges);
+    } else if (request.map) {
+        // El tamano que se nombra es lo usado del disco, no la suma de la lista (una carpeta y su madre).
+        dialog = CleanupDialogs::exportForAi(this, folders, DiskSpace::formatSize(m_drive.totalBytes - m_drive.freeBytes),
+                                             CleanupDialogs::ExportMap);
+    } else {
+        dialog = CleanupDialogs::exportForAi(this, int(request.entries.size()), DiskSpace::formatSize(CleanupExport::totalBytes(request)));
+    }
     const int choice = dialog->exec();
     delete dialog;
     if (!self || choice == CleanupDialogs::ExportCancel) {
@@ -2019,11 +2118,127 @@ void CleanupWindow::exportForAi()
     flash(I18n::tr("Saved: %1").arg(QFileInfo(path).fileName()));
 }
 
-void CleanupWindow::revealPicked()
+QList<CleanupExport::Entry> CleanupWindow::changeEntries(bool *picked, int *omitted) const
 {
+    QList<CleanupExport::Entry> entries;
+    *picked = false;
+    *omitted = 0;
+    // Lo elegido, tal cual (en el orden de la lista).
     const QList<Picked> items = pickedItems();
     if (!items.isEmpty()) {
-        SystemPaths::revealInFileManager(items.first().path);
+        *picked = true;
+        // Una carpeta elegida junto con su zona va debajo de ella (las filas estan en ese orden) y no suma
+        // dos veces.
+        int zone = -1;
+        for (const Picked &item : items) {
+            CleanupExport::Entry entry = CleanupExport::entryForChange(item.path, item.delta, item.bytes);
+            if (zone >= 0 && DeleteGuard::isInside(item.path, entries.at(zone).path)) {
+                entry.inZone = true;
+                entries[zone].skipInside = true;
+            } else {
+                zone = int(entries.size());
+            }
+            entries.append(entry);
+        }
+        return entries;
+    }
+    // Nada elegido: la lista entera, de lo que mas crecio a lo que menos, este plegada o no. Si no entra,
+    // quedan afuera las carpetas que menos cambiaron de cada zona (la zona sigue diciendo su total).
+    QList<ScanSnapshot::Zone> zones = ScanSnapshot::zones(m_changes);
+    const auto byDelta = [](const ScanSnapshot::Change &a, const ScanSnapshot::Change &b) { return qAbs(a.delta) > qAbs(b.delta); };
+    std::sort(zones.begin(), zones.end(), [](const ScanSnapshot::Zone &a, const ScanSnapshot::Zone &b) { return a.top.delta > b.top.delta; });
+    int total = int(zones.size());
+    for (const ScanSnapshot::Zone &zone : zones) {
+        total += int(zone.leaves.size());
+    }
+    const int perZone = total <= CleanupExport::kChangeRows
+                            ? CleanupExport::kChangeRows
+                            : qMax(5, (CleanupExport::kChangeRows - int(zones.size())) / qMax<int>(1, int(zones.size())));
+    qint64 zonesDelta = 0;
+    for (ScanSnapshot::Zone &zone : zones) {
+        zonesDelta += zone.top.delta;
+        CleanupExport::Entry head = CleanupExport::entryForChange(zone.top.path, zone.top.delta, zone.top.bytes);
+        head.skipInside = !zone.leaves.isEmpty();
+        entries.append(head);
+        std::sort(zone.leaves.begin(), zone.leaves.end(), byDelta);
+        qint64 rest = zone.rest;
+        for (int i = 0; i < zone.leaves.size(); ++i) {
+            const ScanSnapshot::Change &leaf = zone.leaves.at(i);
+            if (i >= perZone) {
+                ++*omitted;
+                rest += leaf.delta; // lo que no se lista se suma a "lo demas" de su zona
+                continue;
+            }
+            CleanupExport::Entry entry = CleanupExport::entryForChange(leaf.path, leaf.delta, leaf.bytes);
+            entry.inZone = true;
+            entries.append(entry);
+        }
+        if (qAbs(rest) >= kChangeMin) {
+            CleanupExport::Entry entry = CleanupExport::entryForChange(QString(), rest, 0, I18n::tr("Other folders in this one"));
+            entry.inZone = true;
+            entries.append(entry);
+        }
+    }
+    const qint64 elsewhere = m_usedDelta - zonesDelta;
+    if (qAbs(elsewhere) >= kChangeMin) {
+        entries.append(CleanupExport::entryForChange(QString(), elsewhere, 0,
+                                                     I18n::tr("Elsewhere: smaller changes and space the scan does not reach")));
+    }
+    return entries;
+}
+
+void CleanupWindow::toggleZone(const QString &rowId)
+{
+    if (!m_zoneToggled.remove(rowId)) {
+        m_zoneToggled.insert(rowId);
+    }
+    refreshChanges();
+}
+
+void CleanupWindow::revealPicked()
+{
+    // Todo lo elegido, no solo lo primero: lo de una misma carpeta queda elegido junto en una ventana.
+    QStringList paths;
+    for (const Picked &item : pickedItems()) {
+        if (paths.size() < kRevealMax) {
+            paths.append(item.path);
+        }
+    }
+    revealPaths(paths);
+}
+
+void CleanupWindow::revealRow(const QString &rowId)
+{
+    // La fila del doble click, y no la primera de las elegidas.
+    QString path;
+    const int tab = m_tabs->current();
+    if (tab == Folders) {
+        path = m_folderRows.value(rowId).path;
+    } else if (tab == Changes) {
+        path = m_changeRows.value(rowId).path;
+    } else if (tab == Files) {
+        for (const FileRow &entry : m_fileRows) {
+            if (fileRowId(entry.file.dir, entry.file.name) == rowId) {
+                path = joinPath(entry.dirPath, entry.file.name);
+                break;
+            }
+        }
+    }
+    if (!path.isEmpty()) {
+        revealPaths({path});
+    }
+}
+
+void CleanupWindow::revealPaths(const QStringList &paths)
+{
+    if (paths.isEmpty()) {
+        return;
+    }
+    const int missing = SystemPaths::revealInFileManager(paths);
+    if (missing > 0) {
+        // Se borro despues del escaneo (o es una carpeta que desaparecio, en What changed).
+        flash(missing == 1 && paths.size() == 1 ? I18n::tr("It no longer exists: the closest folder that remains is shown.")
+                                                : I18n::tr("Some no longer exist: the closest folder that remains is shown."));
     }
 }
 
@@ -2679,6 +2894,13 @@ bool CleanupWindow::applyFixture(const QString &state)
         }
     }
     m_folders->setSelectedIds(picked);
+    QStringList pickedChanges;
+    for (const QString &path : data.selectedPaths) {
+        if (m_changeRows.contains(path)) {
+            pickedChanges.append(path);
+        }
+    }
+    m_changesList->setSelectedIds(pickedChanges);
     refreshActionBar();
     return true;
 }

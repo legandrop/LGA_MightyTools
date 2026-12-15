@@ -222,13 +222,29 @@ QDialog *confirmDelete(QWidget *parent, const QList<QPair<QString, QString>> &pa
     return dialog;
 }
 
-QDialog *exportForAi(QWidget *parent, int count, const QString &size)
+QDialog *exportForAi(QWidget *parent, int count, const QString &size, ExportKind kind)
 {
     auto *dialog = new QDialog(parent);
     dialog->setWindowTitle(I18n::tr("Export for AI"));
-    QVBoxLayout *layout = dialogLayout(dialog, I18n::tr("Ask an AI before deleting"), 440);
+    const QString title = kind == ExportChanges ? I18n::tr("Ask an AI what is filling the drive")
+                                                : (kind == ExportMap ? I18n::tr("Ask an AI what to clean up") : I18n::tr("Ask an AI before deleting"));
+    QVBoxLayout *layout = dialogLayout(dialog, title, 440);
     QLabel *text = Ui::label(
-        count == 1 ? I18n::tr("Exports the selected item (%1) with its path, size and dates, and a question ready to send. "
+        kind == ExportChanges && count == 1
+            ? I18n::tr("Exports the folder that changed (%1) with its path, size and dates, and a question ready to send. "
+                       "Nothing is sent from here: attach it or paste it into your AI assistant.")
+                  .arg(size)
+        : kind == ExportChanges
+            ? I18n::tr("Exports what changed (%1 folders, %2) with paths, sizes and dates, and a question ready to send. "
+                       "Nothing is sent from here: attach it or paste it into your AI assistant.")
+                  .arg(count)
+                  .arg(size)
+        : kind == ExportMap
+            ? I18n::tr("Exports the %1 heaviest folders of the drive (%2) with their sizes and the date of their last change, "
+                       "and a question ready to send. Nothing is sent from here: attach it or paste it into your AI assistant.")
+                  .arg(count)
+                  .arg(size)
+        : count == 1 ? I18n::tr("Exports the selected item (%1) with its path, size and dates, and a question ready to send. "
                               "Nothing is sent from here: attach it or paste it into your AI assistant.")
                          .arg(size)
                    : I18n::tr("Exports the %1 selected items (%2) with their paths, sizes and dates, and a question ready to "

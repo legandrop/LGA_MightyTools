@@ -48,7 +48,10 @@ QDialog *confirmDelete(QWidget *parent, const QList<QPair<QString, QString>> &pa
 // "Ask an AI before deleting": que se exporta y a donde va. El resultado de exec() es ExportChoice.
 // `count`: cuantas cosas hay elegidas; `size`: su peso, ya formateado.
 enum ExportChoice { ExportCancel = 0, ExportCopy = 4, ExportSave = 5 };
-QDialog *exportForAi(QWidget *parent, int count, const QString &size);
+// ExportChanges: la lista de "What changed" (que es lo que crecio y como recuperar el espacio).
+// ExportMap: las carpetas mas pesadas del disco (que se puede borrar).
+enum ExportKind { ExportSelection = 0, ExportChanges = 1, ExportMap = 2 };
+QDialog *exportForAi(QWidget *parent, int count, const QString &size, ExportKind kind = ExportSelection);
 
 } // namespace CleanupDialogs
 

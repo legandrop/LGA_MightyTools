@@ -1,6 +1,7 @@
 #include "modules/diskspace/cleanup/CleanupQa.h"
 
 #include "core/AutomatedRun.h"
+#include "modules/diskspace/cleanup/CleanupExport.h"
 #include "modules/diskspace/cleanup/CleanupJob.h"
 #include "modules/diskspace/cleanup/CleanupRules.h"
 #include "modules/diskspace/cleanup/DeleteGuard.h"
@@ -776,6 +777,61 @@ void selfTestSandbox(const Check &check)
     const ScanSnapshot previous = ScanSnapshot::loadPrevious(vol, store);
     check(current.dirs.value(at("D")) == 150 * mb && previous.dirs.size() == 3 && !previous.dirs.contains(at("D")),
           QStringLiteral("resumen: el nuevo queda como actual y el que habia pasa a anterior"));
+
+    // ---- "Export for AI" de What changed y del mapa del disco: solo arma texto.
+    {
+        CleanupExport::Request request;
+        request.changes = true;
+        request.driveLabel = QStringLiteral("X:");
+        request.since = QDateTime(QDate(2026, 1, 1), QTime(10, 0));
+        request.when = QDateTime(QDate(2026, 1, 2), QTime(10, 0));
+        request.usedDelta = 800 * mb;
+        CleanupExport::Entry zone = CleanupExport::entryForChange(at("Z"), 700 * mb, 5000 * mb);
+        zone.skipInside = true;
+        CleanupExport::Entry leaf = CleanupExport::entryForChange(at("Z/with`tick|bar"), 600 * mb, 600 * mb);
+        leaf.inZone = true;
+        leaf.files = 12;
+        CleanupExport::Entry rest = CleanupExport::entryForChange(QString(), 100 * mb, 0, QStringLiteral("REST"));
+        rest.inZone = true;
+        CleanupExport::Entry shrunk = CleanupExport::entryForChange(at("Gone"), -300 * mb, 0);
+        request.entries = {zone, leaf, rest, shrunk};
+        request.omitted = 3;
+        const QString text = CleanupExport::markdown(request);
+        check(text.contains(QStringLiteral("2026-01-01 10:00")) && text.contains(QStringLiteral("2026-01-02 10:00"))
+                  && text.contains(QStringLiteral("+800 MB")),
+              QStringLiteral("exportar cambios: dice entre que escaneos y cuanto cambio lo usado"));
+        check(text.contains(QStringLiteral("| ↳ `` ")) && text.contains(QStringLiteral("\\|bar")) && text.contains(QStringLiteral("| ↳ REST | +100 MB | - |"))
+                  && text.contains(QStringLiteral("−300 MB")),
+              QStringLiteral("exportar cambios: las carpetas de una zona van debajo, las rutas como codigo y lo que bajo con su signo"));
+        check(CleanupExport::suggestedFileName(request) == QStringLiteral("DiskSpace_Changes_X_2026-01-02_1000.md"),
+              QStringLiteral("exportar cambios: nombre de archivo propio (%1)").arg(CleanupExport::suggestedFileName(request)));
+
+        // El mapa: del arbol de un escaneo de la carpeta de pruebas no sale nada (nadie pesa 1 GB), y no falla.
+        ScanEngine mapEngine;
+        mapEngine.start(vol);
+        const bool scanned = waitScan(mapEngine);
+        const QList<CleanupExport::Entry> none = CleanupExport::entriesForMap(mapEngine);
+        QList<CleanupExport::Entry> facts = {CleanupExport::entryForChange(vol, 1, 1)};
+        CleanupExport::fillTreeFacts(facts, mapEngine);
+        check(scanned && none.isEmpty() && facts.first().files > 0 && facts.first().newest > 0,
+              QStringLiteral("exportar: el mapa no lista carpetas livianas, y los archivos y la fecha salen del arbol (%1 archivos)")
+                  .arg(facts.first().files));
+        CleanupExport::Request map;
+        map.map = true;
+        map.driveLabel = QStringLiteral("X:");
+        map.when = request.when;
+        CleanupExport::Entry heavy;
+        heavy.path = at("Heavy");
+        heavy.name = QStringLiteral("Heavy");
+        heavy.bytes = 4096 * mb;
+        heavy.files = 1234;
+        heavy.newest = QDateTime(QDate(2025, 3, 4), QTime(12, 0)).toSecsSinceEpoch();
+        map.entries = {heavy};
+        const QString mapText = CleanupExport::markdown(map);
+        check(mapText.contains(QStringLiteral("| 4.00 GB | 1,234 | 2025-03-04 |")) && mapText.contains(heavy.path)
+                  && CleanupExport::suggestedFileName(map).startsWith(QStringLiteral("DiskSpace_Map_X_")),
+              QStringLiteral("exportar mapa: cada carpeta con su peso, sus archivos y su ultimo cambio"));
+    }
 
     check(QFileInfo::exists(canary) && QFileInfo::exists(linkTarget + sep + QStringLiteral("precious.bin")),
           QStringLiteral("limpieza: al final el canario y el destino de los enlaces siguen intactos"));

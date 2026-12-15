@@ -21,8 +21,9 @@ void selfTestAppCaches(const std::function<void(bool ok, const QString &what)> &
 // --simulate-action diskSpace:<accion> [args]. Devuelve 2 si no conoce la accion.
 //   scan <raiz>          escanea el volumen e imprime tiempos, totales y lo mas pesado
 //   cleanup-plan <raiz>  imprime que limpiaria cada regla en ese volumen, con su peso (solo lectura)
-//   cleanup-export <raiz> <salida.md>  escribe en un archivo NUEVO lo que "Export for AI..." daria por lo
-//                        tildado en ese volumen (solo lee el disco; lo unico que escribe es esa salida)
+//   cleanup-export <raiz> <salida.md> [map]  escribe en un archivo NUEVO lo que "Export for AI..." daria por lo
+//                        tildado en ese volumen, o con `map` el mapa del disco (solo lee el disco; lo
+//                        unico que escribe es esa salida)
 //   installer-orphans    que copias de %WINDIR%\Installer son huerfanas, con la consulta de la ventana
 //                        (solo Windows; solo lectura: no eleva ni borra)
 int simulate(const QString &action, const QStringList &args);

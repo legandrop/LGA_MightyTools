@@ -13,6 +13,12 @@ en_from: "1.53"
 ## Unreleased
 
 ## v1.55
+- [new] Disk Space: Export for AI... también arma la lista de What changed y, desde Folders sin nada elegido, un mapa de las carpetas más pesadas del disco con la fecha de su último cambio, para preguntarle a un asistente qué se puede borrar.
+  en: Disk Space: Export for AI... now also builds the What changed list and, from Folders with nothing selected, a map of the heaviest folders on the drive with the date of their last change, so you can ask an assistant what can be deleted.
+- [improved] Disk Space: en What changed las carpetas se pueden elegir para verlas en Folders, mostrarlas en el Finder o el Explorador, o exportarlas; las zonas con muchas carpetas vienen plegadas.
+  en: Disk Space: in What changed you can select folders to see them in Folders, show them in Finder or Explorer, or export them; zones with many folders start collapsed.
+- [fixed] Disk Space: Show in Finder y Show in Explorer muestran todo lo elegido y no solo lo primero, y el doble clic muestra la fila en la que hiciste clic; en la Mac ya no se quedan sin hacer nada con carpetas ocultas o que ya no existen.
+  en: Disk Space: Show in Finder and Show in Explorer now show everything you selected instead of only the first item, and a double click shows the row you clicked; on the Mac they no longer do nothing with hidden folders or folders that no longer exist.
 - [fixed] La app ya no se cierra con un error al salir ni al actualizarse.
   en: The app no longer crashes when you quit it or when it updates.
 - [fixed][mac] Disk Space reconoce cuando ya le diste acceso total al disco y escanea todo; el botón Abrir Ajustes del Sistema también te muestra la app en el Finder para que la arrastres a la lista.

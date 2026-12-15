@@ -463,6 +463,7 @@ elseif(APPLE)
         src/platform/mac/RecycleBinMac.cpp
         src/platform/mac/ScreenInfoMac.mm
         src/platform/mac/SystemPathsMac.cpp
+        src/platform/mac/RevealMac.mm
         src/platform/mac/AppPreferencesMac.cpp
         # Ultimo paso del updater en macOS: el script que reemplaza el bundle instalado.
         src/platform/mac/UpdateInstallerMac.cpp
@@ -600,6 +601,7 @@ elseif(APPLE)
         src/modules/folderswitch/mac/MacFileDialogs.mm
         src/platform/mac/OverlayWindowMac.mm
         src/platform/mac/TextTyperMac.mm
+        src/platform/mac/RevealMac.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 endif()
 

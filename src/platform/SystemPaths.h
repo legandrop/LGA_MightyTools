@@ -63,8 +63,11 @@ bool hasFullDiskAccess();
 // la lista (macOS no la suma sola). Inerte en una corrida automatizada.
 void openFullDiskAccessSettings();
 
-// Abre el explorador de archivos con ese item seleccionado. Inerte en una corrida automatizada.
-void revealInFileManager(const QString &path);
+// Abre el explorador de archivos con esos items seleccionados: los de una misma carpeta, juntos en una
+// ventana. De lo que ya no existe se muestra la carpeta mas cercana que quede, y en macOS lo oculto (que el
+// Finder no puede elegir) se abre en vez de elegirse. Devuelve cuantos ya no existian. Inerte en una
+// corrida automatizada (devuelve 0).
+int revealInFileManager(const QStringList &paths);
 // Abre la pantalla de limpieza del sistema (Windows: Configuracion > Almacenamiento). Inerte en una
 // corrida automatizada.
 void openSystemCleanup();

@@ -1515,6 +1515,31 @@ int runCleanupSortProbe()
         check(ids(changes->rows()) == byChange, QStringLiteral("What changed por Change: lo que mas crecio primero, como de fabrica"));
         window.sortList(CleanupWindow::Changes, 1);
         check(changes->sortColumn() == 1 && changes->rows().size() == byChange.size(), QStringLiteral("What changed por Size now"));
+
+        // Las zonas se pliegan, y zonas y carpetas se eligen (lo que no es una carpeta, no).
+        const auto closedZones = [](const QList<SizeListRow> &rows) {
+            int count = 0;
+            for (const SizeListRow &row : rows) {
+                count += row.expander == SizeListRow::Expander::Closed ? 1 : 0;
+            }
+            return count;
+        };
+        bool pickable = true;
+        QString firstOpen;
+        for (const SizeListRow &row : changes->rows()) {
+            const bool folder = !row.id.startsWith(QLatin1String("rest:")) && row.id != QLatin1String("elsewhere");
+            pickable = pickable && row.selectable == folder;
+            if (firstOpen.isEmpty() && row.expander == SizeListRow::Expander::Open) {
+                firstOpen = row.id;
+            }
+        }
+        check(pickable && !firstOpen.isEmpty() && closedZones(changes->rows()) == 0,
+              QStringLiteral("What changed: zonas y carpetas se eligen, y las zonas de pocas filas vienen desplegadas"));
+        emit changes->expanderClicked(firstOpen);
+        check(closedZones(changes->rows()) == 1 && changes->rows().size() < byChange.size(),
+              QStringLiteral("What changed: una zona plegada esconde sus carpetas (%1 de %2 filas)").arg(changes->rows().size()).arg(byChange.size()));
+        emit changes->expanderClicked(firstOpen);
+        check(changes->rows().size() == byChange.size(), QStringLiteral("What changed: desplegarla las trae de vuelta"));
     }
 
     // ---- Al tamano minimo, en los dos idiomas.

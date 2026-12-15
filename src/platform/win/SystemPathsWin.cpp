@@ -8,6 +8,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 #include <QStorageInfo>
 
 #include <windows.h>
@@ -181,19 +182,81 @@ void openFullDiskAccessSettings()
 {
 }
 
-void revealInFileManager(const QString &path)
+int revealInFileManager(const QStringList &paths)
 {
     if (AutomatedRun::active()) {
-        qInfo().noquote() << QStringLiteral("[SystemPaths] (automatizada, sin abrir) explorador en %1").arg(path);
-        return;
+        qInfo().noquote() << QStringLiteral("[SystemPaths] (automatizada, sin abrir) explorador en %1").arg(paths.join(QStringLiteral(" | ")));
+        return 0;
     }
-    const QString native = QDir::toNativeSeparators(path);
-    PIDLIST_ABSOLUTE item = ILCreateFromPathW(reinterpret_cast<LPCWSTR>(native.utf16()));
-    if (!item) {
-        return;
+    // Por carpeta, en el orden pedido: una ventana por carpeta, con todo lo suyo elegido.
+    int missing = 0;
+    QStringList parents;
+    QHash<QString, QStringList> byParent;
+    for (const QString &raw : paths) {
+        QString path = QDir::toNativeSeparators(QDir::cleanPath(raw));
+        if (path.isEmpty()) {
+            continue;
+        }
+        if (!QFileInfo::exists(path)) {
+            // Ya no existe: se muestra la carpeta mas cercana que quede.
+            ++missing;
+            QString up = path;
+            bool found = false;
+            while (true) {
+                const QString parent = QDir::toNativeSeparators(QFileInfo(up).absolutePath());
+                if (parent.isEmpty() || parent.compare(up, Qt::CaseInsensitive) == 0) {
+                    break;
+                }
+                up = parent;
+                if (QFileInfo(up).isDir()) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                continue;
+            }
+            path = up;
+        }
+        const QString parent = QDir::toNativeSeparators(QFileInfo(path).absolutePath()).toLower();
+        if (!byParent.contains(parent)) {
+            parents.append(parent);
+        }
+        if (!byParent[parent].contains(path, Qt::CaseInsensitive)) {
+            byParent[parent].append(path);
+        }
     }
-    SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
-    ILFree(item);
+    for (const QString &parent : parents) {
+        const QStringList items = byParent.value(parent);
+        QList<PIDLIST_ABSOLUTE> pidls;
+        for (const QString &item : items) {
+            if (PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(reinterpret_cast<LPCWSTR>(item.utf16()))) {
+                pidls.append(pidl);
+            }
+        }
+        if (pidls.size() == 1) {
+            // Uno solo: el item mismo, y el Explorador abre su carpeta con el elegido (sirve tambien para la
+            // raiz de un disco, que no tiene carpeta madre).
+            SHOpenFolderAndSelectItems(pidls.first(), 0, nullptr, 0);
+        } else if (pidls.size() > 1) {
+            // Varios de una misma carpeta: la carpeta, y cada uno por su ultimo tramo.
+            PIDLIST_ABSOLUTE folder = ILClone(pidls.first());
+            if (folder && ILRemoveLastID(folder)) {
+                QList<LPCITEMIDLIST> children;
+                for (PIDLIST_ABSOLUTE pidl : pidls) {
+                    children.append(ILFindLastID(pidl));
+                }
+                SHOpenFolderAndSelectItems(folder, UINT(children.size()), children.data(), 0);
+            }
+            if (folder) {
+                ILFree(folder);
+            }
+        }
+        for (PIDLIST_ABSOLUTE pidl : pidls) {
+            ILFree(pidl);
+        }
+    }
+    return missing;
 }
 
 void openSystemCleanup()

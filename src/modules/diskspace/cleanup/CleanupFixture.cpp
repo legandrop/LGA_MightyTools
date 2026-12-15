@@ -529,7 +529,7 @@ QStringList states()
     QStringList list = {QStringLiteral("cleanup"),      QStringLiteral("cleanup-pick"),      QStringLiteral("cleanup-result"),
                         QStringLiteral("cleanup-apps"), QStringLiteral("cleanup-apps-nuke"), QStringLiteral("cleanup-apps-yours"),
                         QStringLiteral("folders"),      QStringLiteral("folders-selected"),  QStringLiteral("files"),
-                        QStringLiteral("changes"),      QStringLiteral("scanning")};
+                        QStringLiteral("changes"),      QStringLiteral("changes-selected"),  QStringLiteral("scanning")};
 #ifndef Q_OS_MACOS
     // Instaladores huerfanos (solo Windows): la lista, la consulta que pide administrador, el resultado de
     // una limpieza y el pedido de administrador cancelado.
@@ -708,7 +708,7 @@ Data build(const QString &state, ScanEngine &engine)
         }
     } else if (state == QLatin1String("files")) {
         data.tab = 2;
-    } else if (state == QLatin1String("changes")) {
+    } else if (state == QLatin1String("changes") || state == QLatin1String("changes-selected")) {
         data.tab = 3;
         // Anidado como un escaneo real: una zona con carpetas intermedias (que no se listan), hojas y resto,
         // temporales del sistema, una zona que bajo y crecimiento que ninguna zona explica.
@@ -741,6 +741,9 @@ Data build(const QString &state, ScanEngine &engine)
                         {temp + QStringLiteral("/T/com.apple.fileproviderd/TemporaryItems"), gb(1.90), gb(1.90)},
                         {temp + QStringLiteral("/X/com.google.Chrome.code_sign_clone"), gb(2.09), gb(2.09)},
                         {h(".Trash"), -gb(0.4), gb(2.5)}};
+        if (state == QLatin1String("changes-selected")) {
+            data.selectedPaths = {h("Desktop/Codin/LGA_PipeSync_2/build-mtmac")};
+        }
 #else
         data.baseline.root = QStringLiteral("C:\\");
         data.baseline.takenAt = QDateTime(QDate::currentDate().addDays(-1), QTime(18, 10));
@@ -753,6 +756,9 @@ Data build(const QString &state, ScanEngine &engine)
                         {QStringLiteral("C:\\Users\\lega\\AppData\\Local\\Temp"), gb(3.1), gb(5.0)},
                         {QStringLiteral("C:\\Users\\lega\\.gradle"), gb(1.9), gb(12.5)},
                         {QStringLiteral("C:\\$Recycle.Bin"), -gb(0.4), gb(9.1)}};
+        if (state == QLatin1String("changes-selected")) {
+            data.selectedPaths = {QStringLiteral("C:\\Portable\\LGA_PipeSync_2\\build-qa")};
+        }
 #endif
     }
     return data;

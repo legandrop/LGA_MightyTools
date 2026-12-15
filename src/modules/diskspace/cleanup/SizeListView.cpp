@@ -374,8 +374,13 @@ void SizeListView::mouseDoubleClickEvent(QMouseEvent *event)
     if (index < 0 || m_rows.at(index).muted) {
         return;
     }
-    // El segundo click del doble click ya solto la fila que el primero habia elegido: se vuelve a elegir.
     const SizeListRow &row = m_rows.at(index);
+    // Dos clicks rapidos en la flecha la mueven dos veces: no "activan" la fila.
+    if (row.expander != SizeListRow::Expander::None && expanderRect(index).adjusted(-3, -4, 3, 4).contains(event->pos())) {
+        emit expanderClicked(row.id);
+        return;
+    }
+    // El segundo click del doble click ya solto la fila que el primero habia elegido: se vuelve a elegir.
     if (row.selectable && !m_selected.contains(row.id)) {
         m_selected.insert(row.id);
         viewport()->update();

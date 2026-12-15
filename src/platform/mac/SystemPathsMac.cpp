@@ -303,14 +303,7 @@ void openFullDiskAccessSettings()
     }
 }
 
-void revealInFileManager(const QString &path)
-{
-    if (AutomatedRun::active()) {
-        qInfo().noquote() << QStringLiteral("[SystemPaths] (automatizada, sin abrir) Finder en %1").arg(path);
-        return;
-    }
-    QProcess::startDetached(QStringLiteral("/usr/bin/open"), {QStringLiteral("-R"), path});
-}
+// revealInFileManager: en RevealMac.mm (NSWorkspace).
 
 void openSystemCleanup()
 {

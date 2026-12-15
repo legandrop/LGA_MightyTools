@@ -174,8 +174,14 @@ int simulateExport(const QStringList &args)
     context.volumeRoot = guard.volumeRoot;
     const QList<Cleanup::Category> categories = CleanupRules::refresh(context, engine, {});
     CleanupExport::Request request;
-    request.entries = CleanupExport::entriesForChecked(categories);
-    CleanupExport::detail(request.entries, engine);
+    if (args.value(2) == QLatin1String("map")) {
+        // El mapa del disco (Folders sin nada elegido): las carpetas mas pesadas y de cuando son.
+        request.map = true;
+        request.entries = CleanupExport::entriesForMap(engine);
+    } else {
+        request.entries = CleanupExport::entriesForChecked(categories);
+        CleanupExport::detail(request.entries, engine);
+    }
     const QStorageInfo storage(root);
 #ifdef Q_OS_MACOS
     request.driveLabel = storage.displayName();
