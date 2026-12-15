@@ -61,7 +61,8 @@ constexpr int kFilesPerFolder = 200;   ///< archivos que se listan al desplegar 
 constexpr qint64 kUnreadableMin = 100LL * 1024 * 1024;
 constexpr qint64 kChangeMin = ScanSnapshot::kMinBytes;
 constexpr qint64 kBaselineAgeSecs = 3600; ///< un resumen mas nuevo que esto no se toma como referencia
-constexpr int kZoneOpenRows = 12; ///< What changed: una zona con mas filas que esto viene plegada
+constexpr qint64 kSharedNoteMin = 100LL * 1024 * 1024; ///< Folders: desde cuanto se avisa lo compartido
+constexpr int kZoneOpenRows = 12;///< What changed: una zona con mas filas que esto viene plegada
 constexpr int kRevealMax = 10;    ///< cuantas cosas elegidas se muestran a la vez en el explorador
 
 // "4.69 M" o "284,000": cantidad de archivos para la cabecera.
@@ -1355,6 +1356,10 @@ void CleanupWindow::refreshFolders()
                                                   : (open ? SizeListRow::Expander::Open : SizeListRow::Expander::Closed);
                         if (scanning && (!tree.isComplete(entry.dir) || m_fixtureCounting.contains(entry.dir))) {
                             row.note = I18n::tr("counting…");
+                        } else if (qint64(n.shared) >= kSharedNoteMin) {
+                            // Copias (clones, enlaces duros) de archivos que se cuentan en otra carpeta: no
+                            // estan en el peso de esta, y borrarla no las libera.
+                            row.note = I18n::tr("+ %1 shared with other copies").arg(DiskSpace::formatSize(qint64(n.shared)));
                         }
                         row.cells = {DiskSpace::formatSize(qint64(n.bytes)), shareText, n.files > 0 ? grouped(n.files) : QString(),
                                      DiskSpace::ageText(n.newest, now)};

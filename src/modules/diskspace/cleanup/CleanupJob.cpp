@@ -9,6 +9,7 @@
 #include "platform/SystemPaths.h"
 
 #include <QDateTime>
+#include <QDir>
 #include <QFileInfo>
 #include <QSet>
 
@@ -542,7 +543,8 @@ CleanupJob::Measure CleanupJob::measureTree(const QString &dir)
     return measure;
 }
 
-CleanupJob::Measure CleanupJob::measureOldChildren(const QString &dir, int minAgeDays, qint64 nowSecs, const std::atomic<bool> *cancel)
+CleanupJob::Measure CleanupJob::measureOldChildren(const QString &dir, int minAgeDays, qint64 nowSecs, const std::atomic<bool> *cancel,
+                                                   const std::function<qint64(const QString &childPath)> &countedBytes)
 {
     Measure measure;
     if (FileSystemOps::kind(dir) != FileSystemOps::Kind::Dir) {
@@ -567,6 +569,17 @@ CleanupJob::Measure CleanupJob::measureOldChildren(const QString &dir, int minAg
             NativeString sub = native + entry.name;
             sub += DirEnumerator::separator();
             inspect(sub, scratch, inside, false, cancel);
+            if (countedBytes) {
+                QString child = dir;
+                if (!child.endsWith(QDir::separator())) {
+                    child += QDir::separator();
+                }
+                child += DirEnumerator::nameToString(entry.name.data(), int(entry.name.size()));
+                const qint64 counted = countedBytes(child);
+                if (counted >= 0 && counted < inside.bytes) {
+                    inside.bytes = counted;
+                }
+            }
         } else if (!entry.isDir) {
             inside.files = 1;
             inside.bytes = qint64(entry.allocated);

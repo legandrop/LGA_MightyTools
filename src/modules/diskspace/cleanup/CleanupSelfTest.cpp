@@ -25,6 +25,7 @@
 
 #ifdef Q_OS_MACOS
 #include <sys/attr.h>
+#include <sys/clonefile.h>
 #include <unistd.h>
 #endif
 
@@ -777,6 +778,104 @@ void selfTestSandbox(const Check &check)
     const ScanSnapshot previous = ScanSnapshot::loadPrevious(vol, store);
     check(current.dirs.value(at("D")) == 150 * mb && previous.dirs.size() == 3 && !previous.dirs.contains(at("D")),
           QStringLiteral("resumen: el nuevo queda como actual y el que habia pasa a anterior"));
+
+#ifdef Q_OS_MACOS
+    // ---- Espacio compartido (APFS): un clon o un enlace duro es el mismo contenido, y se cuenta una vez.
+    {
+        const QString base = sandbox + sep + QStringLiteral("clones");
+        const auto in = [&](const char *relative) { return base + sep + QLatin1String(relative); };
+        const quint64 mib = 1024 * 1024;
+        writeFile(in("a/orig.bin"), int(mib));
+        writeFile(in("c/solo.bin"), int(mib));
+        QDir().mkpath(in("b"));
+        const bool cloned = clonefile(QFile::encodeName(in("a/orig.bin")).constData(), QFile::encodeName(in("b/copy.bin")).constData(), 0) == 0
+                            && clonefile(QFile::encodeName(in("a/orig.bin")).constData(), QFile::encodeName(in("c/copy.bin")).constData(), 0) == 0
+                            && link(QFile::encodeName(in("a/orig.bin")).constData(), QFile::encodeName(in("a/hard.bin")).constData()) == 0;
+        if (!cloned) {
+            // La carpeta temporal no esta en APFS: no hay clones que probar.
+            check(true, QStringLiteral("compartido: este disco no hace clones, sin prueba"));
+        } else {
+            ScanEngine shared;
+            shared.start(base);
+            const bool scanned = waitScan(shared);
+            struct Seen
+            {
+                quint64 bytes = 0;
+                quint64 shared = 0;
+                quint32 files = 0;
+            };
+            const auto seen = [&](const QString &path) {
+                const auto lock = shared.lock();
+                const ScanTree::Index index = shared.tree().find(path);
+                Seen result;
+                if (index != ScanTree::kNone) {
+                    result.bytes = shared.tree().node(index).bytes;
+                    result.shared = shared.tree().node(index).shared;
+                    result.files = shared.tree().node(index).files;
+                }
+                return result;
+            };
+            const auto text = [&]() {
+                return QStringLiteral("raiz %1/%2, a %3/%4, b %5/%6, c %7/%8 KB (peso/compartido)")
+                    .arg(seen(base).bytes / 1024).arg(seen(base).shared / 1024).arg(seen(in("a")).bytes / 1024).arg(seen(in("a")).shared / 1024)
+                    .arg(seen(in("b")).bytes / 1024).arg(seen(in("b")).shared / 1024).arg(seen(in("c")).bytes / 1024).arg(seen(in("c")).shared / 1024);
+            };
+            // Cinco archivos de 1 MB, dos contenidos distintos: el original lo cuenta "a" (la ruta menor); su
+            // enlace duro y los dos clones no pesan, y "b" y "c" dicen que lo comparten con otra carpeta.
+            check(scanned && seen(base).bytes == 2 * mib && seen(base).files == 5 && seen(base).shared == 0,
+                  QStringLiteral("compartido: cuatro copias del mismo contenido pesan una vez (%1)").arg(text()));
+            check(seen(in("a")).bytes == mib && seen(in("a")).shared == 0 && seen(in("b")).bytes == 0 && seen(in("b")).shared == mib
+                      && seen(in("c")).bytes == mib && seen(in("c")).shared == mib,
+                  QStringLiteral("compartido: lo cuenta la carpeta de ruta menor y las demas avisan que lo comparten (%1)").arg(text()));
+            bool oneTop = false;
+            {
+                int copies = 0;
+                for (const ScanEngine::TopFile &file : shared.topFiles()) {
+                    copies += file.shareId != 0 ? 1 : 0;
+                }
+                oneTop = copies == 2; // el original y su enlace duro, los dos en la carpeta que cuenta
+            }
+            check(oneTop, QStringLiteral("compartido: entre los archivos pesados quedan solo las copias de la carpeta que cuenta"));
+            // Se va la carpeta que contaba: pasa a contar "b", y el total no cambia.
+            ScanTree::Index a = ScanTree::kNone;
+            ScanTree::Index b = ScanTree::kNone;
+            ScanTree::Index c = ScanTree::kNone;
+            {
+                const auto lock = shared.lock();
+                a = shared.tree().find(in("a"));
+                b = shared.tree().find(in("b"));
+                c = shared.tree().find(in("c"));
+            }
+            shared.forgetDir(a);
+            check(seen(base).bytes == 2 * mib && seen(in("b")).bytes == mib && seen(in("b")).shared == 0 && seen(in("c")).bytes == mib
+                      && seen(in("c")).shared == mib,
+                  QStringLiteral("compartido: sin la carpeta que contaba, otra copia pasa a contar (%1)").arg(text()));
+            // Releer una carpeta no cambia nada: su copia sigue descontada contra la que cuenta.
+            const bool again = shared.rescan({c}) && waitScan(shared);
+            check(again && seen(base).bytes == 2 * mib && seen(in("c")).bytes == mib && seen(in("c")).shared == mib
+                      && seen(in("b")).bytes == mib,
+                  QStringLiteral("compartido: releer una carpeta deja las mismas cuentas (%1)").arg(text()));
+            // En la lista de pesados aparece la copia de la carpeta que pasa a contar.
+            bool topMoved = false;
+            for (const ScanEngine::TopFile &file : shared.topFiles()) {
+                topMoved = topMoved || (file.shareId != 0 && file.dir == b);
+            }
+            check(topMoved, QStringLiteral("compartido: la copia que pasa a contar aparece entre los archivos pesados"));
+            // Se borra un archivo que no comparte, del mismo peso que una copia descontada de su carpeta: sale
+            // el, no la copia.
+            shared.forgetFile(c, QStringLiteral("solo.bin"), mib);
+            check(seen(base).bytes == mib && seen(base).files == 2 && seen(in("c")).bytes == 0 && seen(in("c")).shared == mib
+                      && seen(in("b")).bytes == mib,
+                  QStringLiteral("compartido: borrar un archivo propio no suelta la copia del mismo peso (%1)").arg(text()));
+            // Se borra el archivo que contaba: cuenta la copia que queda, sin nada compartido.
+            shared.forgetFile(b, QStringLiteral("copy.bin"), mib);
+            check(seen(base).bytes == mib && seen(base).files == 1 && seen(in("b")).bytes == 0 && seen(in("c")).bytes == mib
+                      && seen(in("c")).shared == 0,
+                  QStringLiteral("compartido: borrado el archivo que contaba, cuenta la copia que queda (%1)").arg(text()));
+            shared.cancel();
+        }
+    }
+#endif
 
     // ---- "Export for AI" de What changed y del mapa del disco: solo arma texto.
     {

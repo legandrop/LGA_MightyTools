@@ -45,6 +45,8 @@ struct Entry
     QString group;       ///< "Safe to delete" / "Yours to decide"; vacio en lo elegido a mano
     bool isDir = true;
     bool partial = false; ///< solo se le borra una parte (lo viejo de la carpeta temporal)
+    // Mapa del disco: lo que tiene adentro y no esta en `bytes` porque se cuenta en otra carpeta (macOS).
+    qint64 shared = 0;
     // ---- Solo en la lista de "What changed".
     qint64 delta = 0;        ///< cuanto cambio su peso (con signo)
     bool inZone = false;     ///< cuelga de la zona que la precede en la lista

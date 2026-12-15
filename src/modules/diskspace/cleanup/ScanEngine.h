@@ -31,6 +31,7 @@ public:
         ScanTree::Index dir = ScanTree::kNone;
         QString name;
         qint64 modified = 0;
+        quint64 shareId = 0; ///< DirEnumerator::Entry::shareId (comparte su contenido con otros archivos)
     };
 
     // Un archivo de una carpeta, listado a pedido.

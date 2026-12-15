@@ -198,6 +198,49 @@ void ScanTree::subtractUp(Index from, quint64 bytes, quint32 files, quint32 dirs
     }
 }
 
+void ScanTree::adjustShared(Index dir, quint64 bytes, Index owner, bool add)
+{
+    if (bytes == 0) {
+        return;
+    }
+    // Una carpeta que contiene a `owner` tiene las dos copias adentro: para ella no es "de afuera", y para
+    // las que estan mas arriba tampoco.
+    for (Index i = dir; i != kNone && !isInside(owner, i); i = m_nodes[i].parent) {
+        Node &up = m_nodes[i];
+        if (add) {
+            up.shared += bytes;
+        } else {
+            up.shared = up.shared >= bytes ? up.shared - bytes : 0;
+        }
+    }
+}
+
+void ScanTree::discountShared(Index dir, quint64 bytes, Index owner)
+{
+    if (dir == kNone || bytes == 0) {
+        return;
+    }
+    Node &n = m_nodes[dir];
+    n.ownBytes = n.ownBytes >= bytes ? n.ownBytes - bytes : 0;
+    for (Index i = dir; i != kNone; i = m_nodes[i].parent) {
+        Node &up = m_nodes[i];
+        up.bytes = up.bytes >= bytes ? up.bytes - bytes : 0;
+    }
+    adjustShared(dir, bytes, owner, true);
+}
+
+void ScanTree::restoreShared(Index dir, quint64 bytes, Index owner)
+{
+    if (dir == kNone || bytes == 0) {
+        return;
+    }
+    m_nodes[dir].ownBytes += bytes;
+    for (Index i = dir; i != kNone; i = m_nodes[i].parent) {
+        m_nodes[i].bytes += bytes;
+    }
+    adjustShared(dir, bytes, owner, false);
+}
+
 void ScanTree::removeSubtree(Index index)
 {
     if (index == 0 || index == kNone || (m_nodes[index].flags & Removed)) {
@@ -259,6 +302,7 @@ void ScanTree::resetSubtree(Index index)
     n.ownBytes = 0;
     n.ownFiles = 0;
     n.bytes = 0;
+    n.shared = 0; // lo de adentro ya lo solto ShareLedger::dropInside
     n.files = 0;
     n.dirs = 0;
     n.newest = 0;

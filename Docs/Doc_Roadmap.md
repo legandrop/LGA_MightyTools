@@ -33,12 +33,8 @@ Lo que falta, por importancia. Las fases están en `Docs/Plan_MightyTools.md`, s
       miniaturas de DWM si P1 sale bien (más liviano); atajo para encajar la ventana activa en el marco.
    6. **WhatsApp Chat** (D-78): se sacó entera antes de publicarse (D-79).
 2. **Disk Space más inteligente (Lega, 15/12: «que sea más inteligente»):** la app junta
-   datos y un asistente opina; la app no decide sola qué borrar. Falta, por orden: (a) **espacio compartido
-   en macOS**: los clones de APFS se cuentan enteros (medido el 15/12: 64 copias de
-   `com.google.Chrome.code_sign_clone` figuran como 115 GB y comparten bloques con el Chrome instalado;
-   borrarlas libera ~1,5 GB), el total del escaneo pasa lo usado del disco y «What changed» muestra
-   crecimientos que no existen; probar `ATTR_CMNEXT_CLONEID` / `ATTR_CMNEXT_PRIVATESIZE` en
-   `DirEnumeratorMac.cpp` y decidir con Lega cómo se muestra; (b) **último uso** además de último cambio
+   datos y un asistente opina; la app no decide sola qué borrar. El espacio compartido en macOS ya se
+   cuenta una sola vez (v1.55, `ShareLedger`). Falta, por orden: (b) **último uso** además de último cambio
    (fecha de acceso de las apps y de las carpetas) en Folders y en el mapa exportado; (c) **reconocer qué
    es** una carpeta pesada (objetos LFS de un `.git`, carpetas de compilación, máquinas virtuales,
    runtimes de simulador) y decirlo en el mapa con la forma correcta de achicarla; (d) la falla vieja de

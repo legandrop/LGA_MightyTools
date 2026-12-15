@@ -125,6 +125,7 @@ set(SOURCES
     src/modules/diskspace/cleanup/CleanupJob.cpp
     src/modules/diskspace/cleanup/CleanupDialogs.cpp
     src/modules/diskspace/cleanup/CleanupExport.cpp
+    src/modules/diskspace/cleanup/ShareLedger.cpp
     src/modules/diskspace/cleanup/CleanupFixture.cpp
     src/modules/diskspace/cleanup/CleanupPane.cpp
     src/modules/diskspace/cleanup/CleanupWindow.cpp

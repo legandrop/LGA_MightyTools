@@ -1,5 +1,6 @@
 #include "modules/diskspace/cleanup/ScanEngine.h"
 
+#include "modules/diskspace/cleanup/ShareLedger.h"
 #include "platform/DirEnumerator.h"
 
 #include <QDir>
@@ -93,6 +94,11 @@ struct ScanEngine::Shared
     ScanTree tree;
     std::mutex treeMutex;
     std::vector<TopFile> topFiles; ///< con treeMutex
+    ShareLedger ledger;            ///< con treeMutex: los archivos que comparten contenido (macOS)
+    // Con treeMutex: los hilos de la pasada en curso y los que ya terminaron. El ultimo cierra la pasada.
+    int passWorkers = 0;
+    int doneWorkers = 0;
+    void finishPass(std::unique_lock<std::mutex> &lock);
 
     std::mutex queueMutex;
     std::condition_variable queueSignal;
@@ -111,6 +117,26 @@ struct ScanEngine::Shared
     void workerLoop();
 };
 
+// Fin de una pasada, con treeMutex (`lock`): el espacio compartido se cuenta una sola vez (ShareLedger). Con
+// un disco lleno son cientos de ms: va de a tramos cortos y entre uno y otro suelta el candado, que la
+// ventana toma para dibujar (--ui-probe cleanup-freeze).
+void ScanEngine::Shared::finishPass(std::unique_lock<std::mutex> &lock)
+{
+    if (ledger.isEmpty()) {
+        return;
+    }
+    while (!ledger.settle(tree, 15)) {
+        lock.unlock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        lock.lock();
+        if (cancel.load()) {
+            // Cortado (Stop, o se cerro la ventana): no se termina. Un escaneo cortado es parcial y lo
+            // que quedo sin resolver figura entero.
+            return;
+        }
+    }
+}
+
 void ScanEngine::Shared::workerLoop()
 {
     std::vector<char> scratch;
@@ -118,6 +144,14 @@ void ScanEngine::Shared::workerLoop()
     std::u16string names; // nombres de las subcarpetas de la carpeta en curso, pegados
     std::vector<int> nameLengths;
     std::vector<Task> children;
+    struct SharedFile
+    {
+        quint64 shareId;
+        quint64 fileId;
+        quint64 bytes;
+        quint32 nameKey;
+    };
+    std::vector<SharedFile> sharedFiles; // los de la carpeta en curso que comparten su contenido
 
     for (;;) {
         Task task;
@@ -139,6 +173,7 @@ void ScanEngine::Shared::workerLoop()
         names.clear();
         nameLengths.clear();
         children.clear();
+        sharedFiles.clear();
         const bool opened = DirEnumerator::enumerate(task.path, scratch, [&](const DirEnumerator::Entry &entry) {
             if (cancel.load(std::memory_order_relaxed)) {
                 return;
@@ -163,6 +198,10 @@ void ScanEngine::Shared::workerLoop()
             }
             ++ownFiles;
             ownBytes += entry.allocated;
+            if (entry.shareId != 0) {
+                sharedFiles.push_back({entry.shareId, entry.fileId, entry.allocated,
+                                       ShareLedger::nameKey(DirEnumerator::nameToString(entry.name, entry.nameLength))});
+            }
             if (entry.modifiedSecs > newest) {
                 newest = entry.modifiedSecs;
             }
@@ -177,6 +216,7 @@ void ScanEngine::Shared::workerLoop()
                 file.dir = task.node;
                 file.name = DirEnumerator::nameToString(entry.name, entry.nameLength);
                 file.modified = entry.modifiedSecs;
+                file.shareId = entry.shareId;
                 pushTop(top, std::move(file), kTopFiles);
             }
         });
@@ -189,6 +229,9 @@ void ScanEngine::Shared::workerLoop()
                 offset += size_t(nameLengths[i]);
             }
             tree.setListed(task.node, ownBytes, ownFiles, newest, !opened, cacheTagged);
+            for (const SharedFile &file : sharedFiles) {
+                ledger.add(file.shareId, file.fileId, task.node, file.bytes, file.nameKey);
+            }
             // Una carpeta excluida queda en el arbol como "sin acceso", sin leerla.
             if (!exclusions.empty()) {
                 for (size_t i = 0; i < children.size();) {
@@ -221,15 +264,22 @@ void ScanEngine::Shared::workerLoop()
         }
     }
 
-    // Lo mas pesado que vio este hilo se suma a la lista comun, que se recorta a su tope.
-    if (!cancel.load()) {
-        std::lock_guard<std::mutex> lock(treeMutex);
-        for (TopFile &file : top) {
-            topFiles.push_back(std::move(file));
-        }
-        if (int(topFiles.size()) > kTopFiles) {
-            std::nth_element(topFiles.begin(), topFiles.begin() + kTopFiles, topFiles.end(), heavier);
-            topFiles.resize(kTopFiles);
+    // Lo mas pesado que vio este hilo se suma a la lista comun, que se recorta a su tope. El ultimo hilo en
+    // llegar aca cierra la pasada, antes de que el motor deje de figurar como corriendo.
+    {
+        std::unique_lock<std::mutex> lock(treeMutex);
+        ++doneWorkers;
+        if (!cancel.load()) {
+            for (TopFile &file : top) {
+                topFiles.push_back(std::move(file));
+            }
+            if (doneWorkers >= passWorkers) {
+                finishPass(lock);
+            }
+            if (int(topFiles.size()) > kTopFiles) {
+                std::nth_element(topFiles.begin(), topFiles.begin() + kTopFiles, topFiles.end(), heavier);
+                topFiles.resize(kTopFiles);
+            }
         }
     }
     elapsedMs.store(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
@@ -250,6 +300,11 @@ void ScanEngine::launch(int threads)
     Shared &s = *m_shared;
     s.cancel.store(false);
     s.started = std::chrono::steady_clock::now();
+    {
+        std::lock_guard<std::mutex> lock(s.treeMutex);
+        s.passWorkers = threads;
+        s.doneWorkers = 0;
+    }
     for (int i = 0; i < threads; ++i) {
         s.workers.fetch_add(1);
         try {
@@ -273,6 +328,11 @@ void ScanEngine::launch(int threads)
         } catch (...) {
             // No se pudo crear el hilo (sin recursos): la pasada sigue con los que si arrancaron.
             s.workers.fetch_sub(1);
+            std::unique_lock<std::mutex> lock(s.treeMutex);
+            --s.passWorkers;
+            if (s.passWorkers > 0 && s.doneWorkers >= s.passWorkers && !s.cancel.load()) {
+                s.finishPass(lock); // los demas ya habian terminado
+            }
         }
     }
     if (s.workers.load() == 0) {
@@ -343,6 +403,7 @@ bool ScanEngine::rescan(const QList<ScanTree::Index> &nodes)
             s.topFiles.erase(std::remove_if(s.topFiles.begin(), s.topFiles.end(),
                                             [&s, node](const TopFile &file) { return s.tree.isInside(file.dir, node); }),
                              s.topFiles.end());
+            s.ledger.dropInside(s.tree, node); // lo que comparte ahi adentro se anota de nuevo al leerla
             s.tree.resetSubtree(node);
             tasks.push_back(Task{node, DirEnumerator::nativeDir(path)});
         }
@@ -410,7 +471,19 @@ QList<ScanEngine::TopFile> ScanEngine::topFiles() const
 {
     Shared &s = *m_shared;
     std::lock_guard<std::mutex> lock(s.treeMutex);
-    QList<TopFile> files(s.topFiles.begin(), s.topFiles.end());
+    // De cada contenido compartido se muestran solo las copias de la carpeta que lo cuenta. Se filtra al
+    // leer y no en la lista: si esa carpeta se borra, las copias de la que pasa a contar siguen aca.
+    QList<TopFile> files;
+    files.reserve(qsizetype(s.topFiles.size()));
+    for (const TopFile &file : s.topFiles) {
+        if (file.shareId != 0) {
+            const ScanTree::Index owner = s.ledger.ownerDir(file.shareId);
+            if (owner != ScanTree::kNone && owner != file.dir) {
+                continue;
+            }
+        }
+        files.append(file);
+    }
     std::sort(files.begin(), files.end(), bySizeThenName);
     return files;
 }
@@ -425,7 +498,10 @@ void ScanEngine::forgetFile(ScanTree::Index dir, const QString &name, quint64 by
         s.topFiles.erase(it);
     }
     if (!s.tree.isEmpty() && dir != ScanTree::kNone) {
-        s.tree.removeFile(dir, bytes);
+        // Una copia descontada no pesaba: sale de la cuenta de archivos sin restar nada. Si era la que
+        // contaba, otra del grupo pasa a contar.
+        s.tree.removeFile(dir, s.ledger.forgetFile(s.tree, dir, ShareLedger::nameKey(name), bytes));
+        s.ledger.settle(s.tree);
     }
 }
 
@@ -439,7 +515,9 @@ void ScanEngine::forgetDir(ScanTree::Index dir)
     s.topFiles.erase(std::remove_if(s.topFiles.begin(), s.topFiles.end(),
                                     [&s, dir](const TopFile &file) { return s.tree.isInside(file.dir, dir); }),
                      s.topFiles.end());
+    s.ledger.dropInside(s.tree, dir);
     s.tree.removeSubtree(dir);
+    s.ledger.settle(s.tree); // si adentro estaba el archivo que contaba un contenido, otro pasa a contarlo
 }
 
 void ScanEngine::setTopFilesForCapture(const QList<TopFile> &files)

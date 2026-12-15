@@ -40,6 +40,9 @@ ScanSnapshot load(const QString &path)
         return snapshot;
     }
     const QJsonObject object = QJsonDocument::fromJson(file.readAll()).object();
+    if (object.value(QStringLiteral("sizing")).toInt(1) != ScanSnapshot::kSizing) {
+        return snapshot; // medido de otra forma: como si no hubiera
+    }
     snapshot.root = object.value(QStringLiteral("root")).toString();
     snapshot.takenAt = QDateTime::fromString(object.value(QStringLiteral("takenAt")).toString(), Qt::ISODate);
     snapshot.usedBytes = qint64(object.value(QStringLiteral("usedBytes")).toDouble());
@@ -241,6 +244,7 @@ bool ScanSnapshot::store(const ScanSnapshot &snapshot, bool rotate, const QStrin
     object.insert(QStringLiteral("takenAt"), snapshot.takenAt.toString(Qt::ISODate));
     object.insert(QStringLiteral("usedBytes"), double(snapshot.usedBytes));
     object.insert(QStringLiteral("dirs"), dirs);
+    object.insert(QStringLiteral("sizing"), kSizing);
     QSaveFile file(current);
     return file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(object).toJson(QJsonDocument::Compact)) >= 0 && file.commit();
 }

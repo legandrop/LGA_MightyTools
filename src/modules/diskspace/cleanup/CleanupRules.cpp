@@ -86,7 +86,16 @@ void measureItem(Cleanup::Item &item, const ScanTree &tree, const QString &volum
             break;
         }
         case Cleanup::Action::OldChildren: {
-            const CleanupJob::Measure measure = CleanupJob::measureOldChildren(target.path, target.minAgeDays, now, cancel);
+            // Una carpeta hija con copias que comparten espacio con otras de afuera (macOS): borrarla
+            // libera lo que el escaneo cuenta de ella, no lo que suman sus archivos.
+            const auto counted = [&tree](const QString &child) -> qint64 {
+                const ScanTree::Index node = tree.find(child);
+                if (node == ScanTree::kNone || !tree.isAlive(node) || tree.node(node).shared == 0) {
+                    return -1;
+                }
+                return qint64(tree.node(node).bytes);
+            };
+            const CleanupJob::Measure measure = CleanupJob::measureOldChildren(target.path, target.minAgeDays, now, cancel, counted);
             item.bytes += measure.bytes;
             item.files += measure.files;
             item.keptBytes += measure.keptBytes;

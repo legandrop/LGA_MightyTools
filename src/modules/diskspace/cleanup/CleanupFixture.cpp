@@ -535,6 +535,9 @@ QStringList states()
     // una limpieza y el pedido de administrador cancelado.
     list << QStringLiteral("cleanup-installers") << QStringLiteral("cleanup-installers-admin") << QStringLiteral("cleanup-installers-unverified")
          << QStringLiteral("cleanup-installers-unfinished") << QStringLiteral("cleanup-installers-result") << QStringLiteral("cleanup-installers-denied");
+#else
+    // Espacio compartido (solo macOS): una carpeta con copias de archivos que se cuentan en otra.
+    list << QStringLiteral("folders-shared");
 #endif
     return list;
 }
@@ -696,9 +699,20 @@ Data build(const QString &state, ScanEngine &engine)
 #endif
             data.counting.insert(engine.tree().find(QString::fromUtf16(name)));
         }
-    } else if (state == QLatin1String("folders") || state == QLatin1String("folders-selected")) {
+    } else if (state == QLatin1String("folders") || state == QLatin1String("folders-selected") || state == QLatin1String("folders-shared")) {
         data.tab = 1;
         data.expanded = {users, lega};
+#ifdef Q_OS_MACOS
+        if (state == QLatin1String("folders-shared")) {
+            // Copias temporales de una app instalada: comparten su contenido con /Applications.
+            ScanTree &tree = engine.tree();
+            const ScanTree::Index temp = tree.find(QStringLiteral("/private"));
+            const ScanTree::Index apps = tree.find(QStringLiteral("/Applications"));
+            if (temp != ScanTree::kNone && apps != ScanTree::kNone) {
+                tree.discountShared(temp, quint64(gb(8.2)), apps);
+            }
+        }
+#endif
         if (state == QLatin1String("folders-selected")) {
 #ifdef Q_OS_MACOS
             data.selectedPaths = {QStringLiteral("/Users/lega/.cache"), QStringLiteral("/Users/lega/Downloads")};

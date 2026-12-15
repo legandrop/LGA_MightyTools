@@ -56,6 +56,37 @@ int simulateScan(const QStringList &args)
             std::printf("  dir  %10s  %8u files  %s\n", qPrintable(DiskSpace::formatSize(qint64(node.bytes))), node.files,
                         qPrintable(tree.path(top.at(i))));
         }
+        // Espacio compartido (macOS): cuanto se dejo de contar dos veces, y las carpetas mas profundas que mas
+        // comparten con copias de afuera.
+        quint64 discounted = 0;
+        QList<QPair<quint64, ScanTree::Index>> sharers;
+        for (int i = 0; i < tree.nodeCount(); ++i) {
+            const ScanTree::Index index = ScanTree::Index(i);
+            const ScanTree::Node &node = tree.node(index);
+            if (node.shared == 0 || !tree.isAlive(index)) {
+                continue;
+            }
+            bool deepest = true;
+            for (const ScanTree::Index child : tree.children(index)) {
+                if (tree.node(child).shared >= node.shared / 100 * 95) {
+                    deepest = false;
+                    break;
+                }
+            }
+            if (deepest && node.shared >= 256ULL * 1024 * 1024) {
+                sharers.append({node.shared, index});
+            }
+        }
+        for (const ScanTree::Index child : top) {
+            discounted += tree.node(child).shared;
+        }
+        std::sort(sharers.begin(), sharers.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+        std::printf("  shared with copies in another top folder: %s\n", qPrintable(DiskSpace::formatSize(qint64(discounted))));
+        for (int i = 0; i < sharers.size() && i < 10; ++i) {
+            std::printf("  shared %10s  (weighs %s)  %s\n", qPrintable(DiskSpace::formatSize(qint64(sharers.at(i).first))),
+                        qPrintable(DiskSpace::formatSize(qint64(tree.node(sharers.at(i).second).bytes))),
+                        qPrintable(tree.path(sharers.at(i).second)));
+        }
     }
     const QList<ScanEngine::TopFile> files = engine.topFiles();
     for (int i = 0; i < files.size() && i < 8; ++i) {

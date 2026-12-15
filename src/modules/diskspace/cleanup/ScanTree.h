@@ -42,6 +42,9 @@ public:
         quint64 ownBytes = 0;
         quint64 bytes = 0; ///< asignados, del subarbol
         qint64 newest = 0; ///< modificacion mas nueva del subarbol (segundos desde 1970)
+        // Lo que hay en el subarbol y NO esta en `bytes` porque es el mismo contenido (clon o enlace duro)
+        // de un archivo que se cuenta FUERA de este subarbol: borrar esta carpeta no lo libera.
+        quint64 shared = 0;
     };
 
     // Arbol nuevo con solo la raiz (`rootPath`: "C:\" o "/Volumes/Cache"), pendiente de leer.
@@ -71,6 +74,17 @@ public:
     // El resultado de leer una carpeta. Va DESPUES de addChild de todas sus subcarpetas: suma lo propio a
     // ella y a sus ancestros, y si no tiene subcarpetas la da por completa (y hacia arriba).
     void setListed(Index index, quint64 ownBytes, quint32 ownFiles, qint64 newest, bool denied, bool cacheTagged);
+
+    // ---- Espacio compartido (lo lleva ShareLedger). `owner` es la carpeta del archivo que cuenta el
+    // contenido; vale tambien si ya se borro del arbol.
+    // Un archivo de `dir` ya contado es el mismo contenido que uno de `owner`: sus `bytes` salen del peso de
+    // `dir` y de sus ancestros, y pasan a `shared` en los que no contienen a `owner`.
+    void discountShared(Index dir, quint64 bytes, Index owner);
+    // Al reves: el de `owner` ya no esta y este pasa a contarlo.
+    void restoreShared(Index dir, quint64 bytes, Index owner);
+    // Solo `shared`: suma (o resta) `bytes` desde `dir` hacia arriba, hasta la primera carpeta que contiene
+    // a `owner`. No toca pesos ni cuentas de archivos.
+    void adjustShared(Index dir, quint64 bytes, Index owner, bool add);
 
     // ---- Despues de borrar
     // La carpeta se borro entera: sale del arbol y su peso se resta hacia arriba.

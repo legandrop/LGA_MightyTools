@@ -14,6 +14,14 @@ class ScanTree;
 struct ScanSnapshot
 {
     static constexpr qint64 kMinBytes = 100LL * 1024 * 1024;
+    // Como se midieron los pesos. Un resumen guardado con otra forma de medir no sirve para comparar: daria
+    // cambios que no pasaron. macOS: 2 desde que el espacio compartido se cuenta una sola vez (ShareLedger);
+    // un archivo sin este dato es de la forma 1.
+#ifdef Q_OS_MACOS
+    static constexpr int kSizing = 2;
+#else
+    static constexpr int kSizing = 1;
+#endif
 
     QString root;
     QDateTime takenAt;

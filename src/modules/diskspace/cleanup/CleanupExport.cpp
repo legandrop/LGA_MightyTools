@@ -144,6 +144,19 @@ QString signedSize(qint64 delta)
     return (delta >= 0 ? QStringLiteral("+") : QStringLiteral("−")) + DiskSpace::formatSize(qAbs(delta));
 }
 
+// Como cuenta el escaneo lo que comparte espacio, para que quien lea la lista no saque mal las cuentas.
+QString sharedSpaceNote()
+{
+#ifdef Q_OS_MACOS
+    // En APFS el escaneo las reconoce (ShareLedger).
+    return I18n::tr("Copies that share space on disk (clones, hard links) are counted once, in one of the folders that hold them; "
+                    "deleting only some of the copies frees less than their size.");
+#else
+    return I18n::tr("A size here is what the files add up to. Copies that share space on disk (clones, hard links) count in full, "
+                    "so deleting them can free less than what is listed.");
+#endif
+}
+
 // La lista de "What changed": que cambio entre dos escaneos, con la pregunta de que es y como recuperar el
 // espacio. Las entradas van en el orden recibido (cada zona y, debajo, lo suyo).
 QString changesMarkdown(const CleanupExport::Request &request)
@@ -164,9 +177,7 @@ QString changesMarkdown(const CleanupExport::Request &request)
                     "proper way to do it (a setting of its app or a command, not just deleting the folder). Start with what gives "
                     "back the most space. If you need to see more of what is inside a folder, ask me before answering.")
         << QString();
-    out << I18n::tr("A size here is what the files add up to. Copies that share space on disk (clones, hard links) count in full, "
-                    "so deleting them can free less than what is listed.")
-        << QString();
+    out << sharedSpaceNote() << QString();
     out << I18n::tr("This list was made by LGA Mighty Tools (Disk Space) on %1. It has names, paths, sizes and dates, not the "
                     "contents of any file.")
                .arg(request.when.toString(stamp))
@@ -233,9 +244,7 @@ QString mapMarkdown(const CleanupExport::Request &request)
     out << I18n::tr("Last change is the newest modification of any file inside the folder: one untouched for months may be "
                     "abandoned, but apps and libraries are also rarely modified.")
         << QString();
-    out << I18n::tr("A size here is what the files add up to. Copies that share space on disk (clones, hard links) count in full, "
-                    "so deleting them can free less than what is listed.")
-        << QString();
+    out << sharedSpaceNote() << QString();
     out << I18n::tr("This list was made by LGA Mighty Tools (Disk Space) on %1. It has names, paths, sizes and dates, not the "
                     "contents of any file.")
                .arg(QDateTime::currentDateTime().toString(stamp))
@@ -244,18 +253,32 @@ QString mapMarkdown(const CleanupExport::Request &request)
         << QString();
 
     out << QStringLiteral("## ") + I18n::tr("Heaviest folders") << QString();
+    // La columna de lo compartido va solo si alguna carpeta tiene (macOS): copias que no estan en su peso.
+    constexpr qint64 kSharedMin = 100LL * 1024 * 1024;
+    bool anyShared = false;
+    for (const Entry &entry : request.entries) {
+        anyShared = anyShared || entry.shared >= kSharedMin;
+    }
     out << QStringLiteral("| # | %1 | %2 | %3 | %4 |")
-               .arg(I18n::trc("export", "Folder"), I18n::trc("export", "Size"), I18n::trc("export", "Files"),
-                    I18n::trc("export", "Last change"));
-    out << QStringLiteral("|---|---|---:|---:|---|");
+                   .arg(I18n::trc("export", "Folder"), I18n::trc("export", "Size"), I18n::trc("export", "Files"),
+                        I18n::trc("export", "Last change"))
+               + (anyShared ? QStringLiteral(" %1 |").arg(I18n::trc("export", "Also holds copies")) : QString());
+    out << QStringLiteral("|---|---|---:|---:|---|") + (anyShared ? QStringLiteral("---:|") : QString());
     for (int i = 0; i < request.entries.size(); ++i) {
         const Entry &entry = request.entries.at(i);
         out << QStringLiteral("| %1 | %2 | %3 | %4 | %5 |")
-                   .arg(i + 1)
-                   .arg(cell(code(entry.path)), DiskSpace::formatSize(entry.bytes),
-                        entry.files > 0 ? count(entry.files) : QStringLiteral("-"), day(entry.newest));
+                       .arg(i + 1)
+                       .arg(cell(code(entry.path)), DiskSpace::formatSize(entry.bytes),
+                            entry.files > 0 ? count(entry.files) : QStringLiteral("-"), day(entry.newest))
+                   + (anyShared ? QStringLiteral(" %1 |").arg(entry.shared >= kSharedMin ? DiskSpace::formatSize(entry.shared) : QStringLiteral("-"))
+                                : QString());
     }
     out << QString();
+    if (anyShared) {
+        out << I18n::tr("\"Also holds copies\" is content that is not in the folder's size because the same data is counted in another "
+                        "folder: deleting the folder does not free it.")
+            << QString();
+    }
     qint64 smallest = 0;
     for (const Entry &entry : request.entries) {
         smallest = smallest == 0 ? entry.bytes : qMin(smallest, entry.bytes);
@@ -412,6 +435,7 @@ QList<Entry> entriesForMap(ScanEngine &engine)
         entry.bytes = qint64(node.bytes);
         entry.files = qint64(node.files);
         entry.newest = node.newest;
+        entry.shared = qint64(node.shared);
         entries.append(entry);
         pushChildren(index);
     }

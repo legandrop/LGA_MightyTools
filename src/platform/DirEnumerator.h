@@ -43,6 +43,12 @@ struct Entry
     quint64 allocated = 0; ///< lo que ocupa en disco
     qint64 modifiedSecs = 0; ///< segundos desde 1970
     qint64 createdSecs = 0;  ///< 0 si el sistema no la da
+    // macOS (APFS): distinto de cero si el archivo comparte TODO su contenido con otras entradas (un clon
+    // sin modificar o un enlace duro). Todas las que comparten llevan el mismo valor y cada una informa
+    // `allocated` entero: quien suma un disco tiene que contar una sola por grupo (ScanEngine lo hace).
+    // Un clon que se modifico (comparte solo una parte) no entra aca. En Windows siempre 0.
+    quint64 shareId = 0;
+    quint64 fileId = 0; ///< el inodo, para desempatar dentro de un grupo; 0 si no hay `shareId`
 };
 
 using Visitor = std::function<void(const Entry &)>;

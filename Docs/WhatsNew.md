@@ -13,6 +13,8 @@ en_from: "1.53"
 ## Unreleased
 
 ## v1.55
+- [improved][mac] Disk Space cuenta una sola vez los archivos que comparten espacio en el disco (copias que no ocupan lugar propio), así el peso de cada carpeta es lo que se libera al borrarla; Folders avisa cuánto comparte una carpeta con copias de otras, y What changed vuelve a comparar recién desde el próximo escaneo.
+  en: Disk Space counts files that share space on disk only once (copies that take no room of their own), so a folder's size is what deleting it frees; Folders tells you how much a folder shares with copies elsewhere, and What changed compares again starting from the next scan.
 - [new] Disk Space: Export for AI... también arma la lista de What changed y, desde Folders sin nada elegido, un mapa de las carpetas más pesadas del disco con la fecha de su último cambio, para preguntarle a un asistente qué se puede borrar.
   en: Disk Space: Export for AI... now also builds the What changed list and, from Folders with nothing selected, a map of the heaviest folders on the drive with the date of their last change, so you can ask an assistant what can be deleted.
 - [improved] Disk Space: en What changed las carpetas se pueden elegir para verlas en Folders, mostrarlas en el Finder o el Explorador, o exportarlas; las zonas con muchas carpetas vienen plegadas.
