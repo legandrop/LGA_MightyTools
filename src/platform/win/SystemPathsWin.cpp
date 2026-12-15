@@ -218,7 +218,13 @@ int revealInFileManager(const QStringList &paths)
             }
             path = up;
         }
-        const QString parent = QDir::toNativeSeparators(QFileInfo(path).absolutePath()).toLower();
+        QString parent = QDir::toNativeSeparators(QFileInfo(path).absolutePath()).toLower();
+        if (parent.compare(path, Qt::CaseInsensitive) == 0) {
+            // La raiz de un disco es su propia "madre": va en un grupo aparte. Junto con una carpeta suya,
+            // la carpeta madre saldria de quitarle el ultimo tramo a la raiz (Este equipo) y el Explorador no
+            // abriria nada.
+            parent.prepend(QLatin1Char('|'));
+        }
         if (!byParent.contains(parent)) {
             parents.append(parent);
         }
@@ -232,6 +238,8 @@ int revealInFileManager(const QStringList &paths)
         for (const QString &item : items) {
             if (PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(reinterpret_cast<LPCWSTR>(item.utf16()))) {
                 pidls.append(pidl);
+            } else {
+                qWarning().noquote() << QStringLiteral("[SystemPaths] El explorador no reconoce %1 (ruta muy larga?)").arg(item);
             }
         }
         if (pidls.size() == 1) {
