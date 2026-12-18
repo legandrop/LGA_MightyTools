@@ -62,6 +62,10 @@ if [ "$FORCE_CLEAN" = "true" ]; then
     rm -rf "$BUILD_DIR"
 fi
 mkdir -p "$BUILD_DIR"
+# Un Xcode nuevo borra el SDK versionado que quedo en la cache (MacOSX27.2.sdk): se reconfiguran el arbol
+# y sus sub-builds con el MacOSX.sdk sin version antes de compilar. Pieza copiada de la Base
+# (LGA_Base_QT_C_Py, docs/Doc_SDK_Mac_Xcode.md).
+"$APP_ROOT/tools/macos/lga_mac_sdk.sh" "$APP_ROOT/$BUILD_DIR" || { echo "Error reparando el SDK de macOS en $BUILD_DIR"; exit 1; }
 cd "$BUILD_DIR"
 
 # Qt oficial 6.5.3 (~/Qt/6.5.3/macos), el mismo de Windows y del CI de mac: su macdeployqt arma un
@@ -74,7 +78,9 @@ if [ -z "${QT_PREFIX:-}" ]; then
         QT_PREFIX="/opt/homebrew"
     fi
 fi
-SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
+# El SDK SIN version (MacOSX.sdk): `xcrun --show-sdk-path` da la ruta versionada, que desaparece con el
+# proximo Xcode.
+SDK_PATH="$("$APP_ROOT/tools/macos/lga_mac_sdk.sh" --print-sdk)" || { echo "ERROR: no se encontro el SDK de macOS (MacOSX.sdk)"; exit 1; }
 
 # Arquitecturas: Release (lo que se publica) es UNIVERSAL, arm64 + x86_64: el Qt oficial es universal y
 # las Mac Intel de los usuarios tambien actualizan. Debug (desarrollo) solo arm64, que compila la mitad

@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/LgaMacSdk.cmake")  # SDK de macOS sin version: actualizar Xcode no rompe el build
 # Unica fuente de verdad del numero de version: el codigo lo lee de MIGHTYTOOLS_VERSION, y el
 # Info.plist, el instalador y el zip lo derivan de aca. Es la ultima version PUBLICADA (de a centesimos:
 # 1.51, 1.52...): la sube bump_version.sh/.bat a la que encabeza el changelog solo al publicar un release.

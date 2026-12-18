@@ -2,6 +2,9 @@
 
 v1.55:
 
+Compilación en macOS: actualizar Xcode ya no rompe el build. CMake guardaba en la caché la ruta versionada del SDK (`MacOSX27.2.sdk`) y los frameworks encontrados adentro; esa carpeta desaparece con el Xcode nuevo y la compilación fallaba con «'array' file not found». `compilar.sh` además pasaba `xcrun --show-sdk-path`, que también es versionado. Ahora `CMakeLists.txt` incluye `cmake/LgaMacSdk.cmake` antes de `project()` (fija el `MacOSX.sdk` sin versión y repara sola una caché vieja), y `compilar.sh` pasa ese SDK estable (`tools/macos/lga_mac_sdk.sh --print-sdk`) y corre `tools/macos/lga_mac_sdk.sh` sobre el árbol antes de configurar. Las dos piezas son copia sin cambios de LGA_Base_QT_C_Py (`docs/Doc_SDK_Mac_Xcode.md`). Windows no cambia.
+[ Build Mac - SDK sin version y reparacion sola de la cache al actualizar Xcode ]
+
 Disk Space en Windows, revisión de los cambios hechos en la Mac (What changed, exportar, espacio compartido). Compilado en Windows, self-test 0 fallas y `--ui-probe cleanup-freeze C:/` 0 fallas (pausa máxima 35 ms); el espacio compartido no aplica (`shareId` siempre 0) y los resúmenes de Windows conservan su historial (`sizing` 1). Lo que faltaba: «Show in Explorer» con la raíz de un disco y una carpeta suya elegidas a la vez no abría nada, porque las dos caían en el mismo grupo y la carpeta madre salía de quitarle el último tramo a la raíz («Este equipo»). Ahora la raíz va en un grupo propio. Una ruta que el Explorador no reconoce (muy larga) deja un aviso en el log en vez de perderse en silencio.
 [ Disk Space - Show in Explorer con la raiz de un disco y una carpeta suya ]
 
