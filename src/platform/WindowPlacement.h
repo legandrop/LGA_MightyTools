@@ -38,6 +38,9 @@ bool minimizeForeground(QString *error = nullptr, bool dryRun = false);
 bool canControlWindows();
 
 #ifdef Q_OS_WIN
+// Lo que hace moveForeground() una vez elegida la ventana (un HWND). Rechaza la que no toca ningun monitor y nunca
+// devuelve una a un lugar asi. Aparte para probarlo sobre una ventana propia (--ui-probe window-placement).
+bool moveWindow(quintptr window, const QRectF &normalizedArea, QString *error = nullptr);
 // La ventana del frente es una ventana comun de una app abierta como administrador. Desde un
 // proceso sin elevar, un proceso cuya elevacion no se puede leer cuenta como elevado.
 bool foregroundIsElevated();

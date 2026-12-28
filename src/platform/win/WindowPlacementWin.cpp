@@ -36,6 +36,13 @@ bool visibleBounds(HWND hwnd, RECT *bounds)
     return GetWindowRect(hwnd, bounds) && bounds->right > bounds->left && bounds->bottom > bounds->top;
 }
 
+// Al restaurarse, una ventana deja de figurar minimizada un instante antes de salir de -32000; si su hilo esta
+// trabado, dura. Ese rectangulo no sirve ni para medir los margenes ni como lugar adonde devolverla.
+bool onMonitor(const RECT &rect)
+{
+    return MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) != nullptr;
+}
+
 bool isCloaked(HWND hwnd)
 {
     DWORD cloaked = 0;
@@ -264,6 +271,14 @@ QString notMovableReason(HWND hwnd, DWORD pid)
                           : I18n::tr("The window «%1» was hidden or on another desktop.").arg(name);
 }
 
+QString offScreenReason(HWND hwnd, DWORD pid)
+{
+    const QString name = frontName(hwnd, pid);
+    return name.isEmpty()
+               ? I18n::tr("The window in front was off screen or still opening. Try again in a moment.")
+               : I18n::tr("The window «%1» was off screen or still opening. Try again in a moment.").arg(name);
+}
+
 } // namespace
 
 namespace WindowPlacement {
@@ -326,7 +341,19 @@ bool moveForeground(const QRectF &normalizedArea, QString *error, bool dryRun)
     HWND hwnd = GetForegroundWindow();
     DWORD pid = 0;
     if (hwnd) GetWindowThreadProcessId(hwnd, &pid);
-    if (!hwnd || pid == GetCurrentProcessId() || !isOrdinaryWindow(hwnd)) {
+    if (!hwnd || pid == GetCurrentProcessId()) {
+        fail(error, notMovableReason(hwnd, pid));
+        return false;
+    }
+    return moveWindow(reinterpret_cast<quintptr>(hwnd), normalizedArea, error);
+}
+
+bool moveWindow(quintptr window, const QRectF &normalizedArea, QString *error)
+{
+    HWND hwnd = reinterpret_cast<HWND>(window);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (!isOrdinaryWindow(hwnd)) {
         fail(error, notMovableReason(hwnd, pid));
         return false;
     }
@@ -351,6 +378,10 @@ bool moveForeground(const QRectF &normalizedArea, QString *error, bool dryRun)
         fail(error, I18n::tr("Could not read the active window."));
         return false;
     }
+    if (!onMonitor(original)) {
+        fail(error, offScreenReason(hwnd, pid));
+        return false;
+    }
     if (wasMaximized) {
         ShowWindow(hwnd, SW_RESTORE);
     }
@@ -358,6 +389,11 @@ bool moveForeground(const QRectF &normalizedArea, QString *error, bool dryRun)
     if (!GetWindowRect(hwnd, &outer) || !visibleBounds(hwnd, &visible)) {
         if (wasMaximized) ShowWindow(hwnd, SW_MAXIMIZE);
         fail(error, I18n::tr("Could not read the active window."));
+        return false;
+    }
+    if (!onMonitor(outer) || !onMonitor(visible)) {
+        if (wasMaximized) ShowWindow(hwnd, SW_MAXIMIZE);
+        fail(error, offScreenReason(hwnd, pid));
         return false;
     }
     const int extraLeft = visible.left - outer.left;
@@ -381,7 +417,8 @@ bool moveForeground(const QRectF &normalizedArea, QString *error, bool dryRun)
         || std::abs(actual.bottom - destination.bottom) > 2) {
         if (wasMaximized) {
             ShowWindow(hwnd, SW_MAXIMIZE);
-        } else {
+        } else if (!IsIconic(hwnd)) {
+            // `original` ya se comprobo: siempre toca un monitor.
             SetWindowPos(hwnd, nullptr, original.left, original.top,
                          original.right - original.left, original.bottom - original.top,
                          SWP_NOZORDER | SWP_NOACTIVATE);

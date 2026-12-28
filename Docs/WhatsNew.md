@@ -13,6 +13,8 @@ en_from: "1.53"
 ## Unreleased
 
 ## v1.56
+- [fixed][win] Window Layouts: usar un atajo mientras una app trabada se estaba restaurando ya no puede dejar su ventana fuera de la pantalla. Si la ventana todavía no está a la vista, la app avisa y no la mueve.
+  en: Window Layouts: using a shortcut while a frozen app was being restored can no longer leave its window off screen. If the window is not on screen yet, the app tells you and leaves it alone.
 - [new] Open in NukeX: al arrancar, la app te avisa si el plugin instalado en Nuke quedó viejo. Con un click en el aviso se abre el panel para actualizarlo.
   en: Open in NukeX: when it starts, the app tells you if the plugin installed in Nuke is out of date. Click the notice to open the panel and update it.
 

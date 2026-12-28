@@ -275,7 +275,10 @@ abiertas siguen con la opción reversible indicada hasta que Lega diga otra cosa
   el área de trabajo del monitor; en macOS, el área visible de la pantalla. Taskbar, Dock y barra de
   menús visibles quedan afuera aunque estén en otro borde; las franjas de activación de taskbar y Dock
   autoocultos se recuperan. Si la app ajena no acepta el tamaño o la posición, se intenta restaurar
-  la geometría anterior y se muestra el error. También se puede guardar la acción de minimizar, sin
+  la geometría anterior y se muestra el error. En Windows, una ventana que no toca ningún monitor (la que
+  se está restaurando y sigue en -32000, o una perdida) se rechaza con un aviso y no se mueve: nunca se
+  guarda ese lugar como geometría anterior (`WindowPlacement::moveWindow`, `src/platform/win/WindowPlacementWin.cpp`;
+  lo prueba `--ui-probe window-placement`). También se puede guardar la acción de minimizar, sin
   destino geométrico. Una instalación nueva no importa atajos AHK automáticamente: se eligen en el
   panel y se informan los choques con otra herramienta o con el sistema. Ctrl+Home queda fuera de
   Window Layouts porque no es un atajo de ventanas. En la máquina de Lega se migraron a sus settings

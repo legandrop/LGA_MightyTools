@@ -2,6 +2,9 @@
 
 #include "platform/AppToggleSystem.h"
 #include "qa/NetRetryProbe.h"
+#ifdef Q_OS_WIN
+#include "qa/WindowPlacementProbe.h"
+#endif
 
 #include "app/GeneralPage.h"
 #include "app/MainWindow.h"
@@ -3161,6 +3164,11 @@ int runUiProbe(const QStringList &args)
     if (probe == QLatin1String("page-fit")) {
         return runPageFitProbe();
     }
+#ifdef Q_OS_WIN
+    if (probe == QLatin1String("window-placement")) {
+        return runWindowPlacementProbe();
+    }
+#endif
     if (probe == QLatin1String("window-release")) {
         return runWindowReleaseProbe();
     }

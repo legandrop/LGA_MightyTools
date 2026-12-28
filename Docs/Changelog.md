@@ -2,6 +2,9 @@
 
 v1.56:
 
+Window Layouts en Windows podía perder la ventana de otra app en -32000, donde Windows guarda las minimizadas (visto el 28/12 con FileManager S3; no está probado que haya sido este atajo). Al restaurarse, una ventana deja de figurar minimizada un instante antes de volver a su lugar y, si la app está trabada, ese instante dura. `moveForeground()` tomaba ese rectángulo como posición original, medía mal los márgenes, el movimiento no coincidía y la «devolvía» a -32000, ya como posición normal. Ahora se rechaza, con un aviso, toda ventana que no toca ningún monitor, antes de moverla y otra vez al medir los márgenes; así nunca se la devuelve a un lugar así. Prueba nueva, `--ui-probe window-placement`, con una ventana propia que tarda en restaurarse: sin la protección termina en -32000; con ella vuelve a su lugar. También cubre una ventana común, una maximizada y una con tamaño mínimo.
+[ Window Layouts - Nunca deja una ventana fuera de los monitores ]
+
 Open in NukeX, aviso de plugin viejo (Lega, 28/12: «¿por qué esto no me aparece como que necesita update?»). Actualizar la app no actualiza el Nuke Bridge que ya está en la `.nuke`: sólo lo decía el chip del panel, y quien no entraba ahí seguía con el plugin viejo (el 1.85 podía tirar a Nuke). Ahora, 8 segundos después de arrancar la app, el módulo compara una sola vez la versión instalada con la embebida y, si es menor, manda un aviso del sistema con las dos versiones; el click abre el panel, donde está Reinstall. Se repite en cada arranque hasta actualizar. No avisa sin bridge, con versión desconocida o más nueva, ni si la herramienta la prende el usuario. La fila de la barra lateral dice «Bridge outdated» en atención. Self-test nuevo: `testOutdatedBridgeNotice`. Además, los textos en castellano de la app escriben «click».
 [ Open in NukeX - Avisa al arrancar si el plugin de Nuke quedo viejo ]
 

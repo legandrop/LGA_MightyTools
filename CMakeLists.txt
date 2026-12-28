@@ -380,6 +380,8 @@ if(WIN32)
         src/platform/win/WindowPlacementWin.cpp
         # Self-test del registro sobre un hive privado (RegLoadAppKey): solo Windows.
         src/qa/RegistryHiveTest.cpp
+        # --ui-probe window-placement: el acomodador sobre una ventana propia.
+        src/qa/WindowPlacementProbe.cpp
         # Ultimo paso del updater en Windows: lanza el instalador de Inno.
         src/platform/win/UpdateInstallerWin.cpp
         # Modulo Folder Switch: solo Windows (plan, 2 "Folder Switch").
@@ -421,6 +423,7 @@ if(WIN32)
         src/modules/openinnukex/win/WinFileAssociation.h
         src/platform/win/RegistryHelper.h
         src/qa/RegistryHiveTest.h
+        src/qa/WindowPlacementProbe.h
         src/modules/folderswitch/DialogSwitcher.h
         src/modules/folderswitch/FolderResolver.h
         src/modules/folderswitch/FolderSwitchLogic.h
