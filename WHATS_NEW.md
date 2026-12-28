@@ -1,5 +1,20 @@
 # What's new in LGA Mighty Tools
 
+## v1.55 (2026-12-28)
+
+- **New:** Disk Space: Export for AI... now also builds the What changed list and, from Folders with nothing selected, a map of the heaviest folders on the drive with the date of their last change, so you can ask an assistant what can be deleted.
+- **Improved:** Disk Space counts files that share space on disk only once (copies that take no room of their own), so a folder's size is what deleting it frees; Folders tells you how much a folder shares with copies elsewhere, and What changed compares again starting from the next scan. (macOS only)
+- **Improved:** Disk Space: in What changed you can select folders to see them in Folders, show them in Finder or Explorer, or export them; zones with many folders start collapsed.
+- **Improved:** The DMG is now signed and verified by Apple: the app opens without going through Terminal. With the new signature, macOS asks once more for the permissions you had already granted (Accessibility, microphone and Finder control). (macOS only)
+- **Fixed:** Open in NukeX: Nuke no longer crashes when you open a project while you are in another app. Update the Nuke plugin from the Open in NukeX panel and restart Nuke.
+- **Fixed:** Disk Space: Show in Finder and Show in Explorer now show everything you selected instead of only the first item, and a double click shows the row you clicked; on the Mac they no longer do nothing with hidden folders or folders that no longer exist.
+- **Fixed:** The app no longer crashes when you quit it or when it updates.
+- **Fixed:** Disk Space now recognizes when you have already given it Full Disk Access and scans everything; the Open Settings button also shows the app in Finder so you can drag it into the list. (macOS only)
+- **Fixed:** Folder Switch no longer types the Finder folder into a field of another app that looked like a file dialog; in open and save dialogs, Nuke's included, it works as before. (macOS only)
+- **Fixed:** The Disk Space window no longer freezes for a few seconds when the scan finishes or when you sort What changed.
+- **Fixed:** HTML files associated with Mighty Tools show the Link Redirector Default browser icon instead of the app icon. (Windows only)
+- **Fixed:** The Nuke Shortcuts Add keyframe shortcut no longer sets the knob values to 0 when it creates the key.
+
 ## v1.54 (2026-11-12)
 
 - **New:** Dictation has the «Only closing marks» option under Voice: when it is on, questions and exclamations are typed without the opening ¿ and ¡.
