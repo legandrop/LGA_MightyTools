@@ -3,7 +3,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/cmake/LgaMacSdk.cmake")  # SDK de macOS sin v
 # Unica fuente de verdad del numero de version: el codigo lo lee de MIGHTYTOOLS_VERSION, y el
 # Info.plist, el instalador y el zip lo derivan de aca. Es la ultima version PUBLICADA (de a centesimos:
 # 1.51, 1.52...): la sube bump_version.sh/.bat a la que encabeza el changelog solo al publicar un release.
-project(LGA_MightyTools VERSION 1.54 LANGUAGES CXX)
+project(LGA_MightyTools VERSION 1.55 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
