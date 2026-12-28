@@ -2,6 +2,9 @@
 
 v1.55:
 
+Open in NukeX, plugin de Nuke 1.86 (Lega, 28/12: Nuke se cerraba al abrir proyectos). El proyecto terminaba de abrir y Nuke se caía al traer su ventana al frente. Con otra app adelante, el plugin pide `QApplication.topLevelWidgets()`, y PySide arma esa lista ventana por ventana: si en el medio corría el recolector de Python y destruía una ventana descartada (Easy Navigate, del ToolPack Layout, deja una en cada apertura), la lista quedaba con un puntero muerto (access violation en `PySide::getWrapperForQObject`). Ahora el recolector se pausa solo mientras se arma la lista. Medido con NukeX 17 en un escritorio oculto, simulando que Nuke no está adelante: la 1.85 se cayó en las 6 corridas, tras 1 a 5 aperturas; la 1.86 instalada hizo 83 aperturas sin caerse. El plugin se actualiza desde el panel de Open in NukeX.
+[ Open in NukeX - Nuke ya no se cae al abrir un proyecto con otra app adelante ]
+
 Compilación en macOS: actualizar Xcode ya no rompe el build. CMake guardaba en la caché la ruta versionada del SDK (`MacOSX27.2.sdk`) y los frameworks encontrados adentro; esa carpeta desaparece con el Xcode nuevo y la compilación fallaba con «'array' file not found». `compilar.sh` además pasaba `xcrun --show-sdk-path`, que también es versionado. Ahora `CMakeLists.txt` incluye `cmake/LgaMacSdk.cmake` antes de `project()` (fija el `MacOSX.sdk` sin versión y repara sola una caché vieja), y `compilar.sh` pasa ese SDK estable (`tools/macos/lga_mac_sdk.sh --print-sdk`) y corre `tools/macos/lga_mac_sdk.sh` sobre el árbol antes de configurar. Las dos piezas son copia sin cambios de LGA_Base_QT_C_Py (`docs/Doc_SDK_Mac_Xcode.md`). Windows no cambia.
 [ Build Mac - SDK sin version y reparacion sola de la cache al actualizar Xcode ]
 

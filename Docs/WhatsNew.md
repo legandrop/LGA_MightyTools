@@ -13,6 +13,8 @@ en_from: "1.53"
 ## Unreleased
 
 ## v1.55
+- [fixed] Open in NukeX: Nuke ya no se cierra con un error al abrir un proyecto mientras estás en otra app. Hay que actualizar el plugin de Nuke desde el panel de Open in NukeX y reiniciar Nuke.
+  en: Open in NukeX: Nuke no longer crashes when you open a project while you are in another app. Update the Nuke plugin from the Open in NukeX panel and restart Nuke.
 - [improved][mac] Disk Space cuenta una sola vez los archivos que comparten espacio en el disco (copias que no ocupan lugar propio), así el peso de cada carpeta es lo que se libera al borrarla; Folders avisa cuánto comparte una carpeta con copias de otras, y What changed vuelve a comparar recién desde el próximo escaneo.
   en: Disk Space counts files that share space on disk only once (copies that take no room of their own), so a folder's size is what deleting it frees; Folders tells you how much a folder shares with copies elsewhere, and What changed compares again starting from the next scan.
 - [new] Disk Space: Export for AI... también arma la lista de What changed y, desde Folders sin nada elegido, un mapa de las carpetas más pesadas del disco con la fecha de su último cambio, para preguntarle a un asistente qué se puede borrar.

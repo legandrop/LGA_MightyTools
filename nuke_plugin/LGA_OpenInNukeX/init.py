@@ -1,9 +1,10 @@
 """
 ______________________________________________________________________________________
 
-  LGA_OpenInNukeX v1.84 | Lega
+  LGA_OpenInNukeX v1.86 | Lega
   Initializes a server in NukeX to handle external commands via port 54325
 
+  v1.86 - activar ventana: la lista de ventanas se arma con el recolector pausado (caia Nuke)
   v1.84 - paste_clipboard solo confirma exito si creo y conecto LGA_ContactSheet
   v1.70 - paste_clipboard: conecta Reads a LGA_ContactSheet y Viewer al resultado
   v1.69 - Agrega comando paste_clipboard para pegar nodos sin cerrar el proyecto
@@ -13,6 +14,7 @@ ________________________________________________________________________________
 """
 
 import nuke
+import gc
 import socket
 import threading
 import time
@@ -842,7 +844,17 @@ if nuke.env["nukex"] and not nuke.env["studio"]:
                 else:
                     debug_print("No hay ventana activa, enumerando topLevelWidgets...")
                     _flush_log()
-                    all_widgets = app_instance.topLevelWidgets()
+                    # PySide arma esta lista envolviendo ventana por ventana. Si en el medio corre el
+                    # recolector de Python y destruye una ventana descartada (Easy Navigate deja una en
+                    # cada apertura), la lista queda con un puntero muerto y Nuke se cae. Se lo pausa
+                    # solo mientras se arma: despues cada wrapper ya mantiene viva a su ventana.
+                    gc_was_enabled = gc.isenabled()
+                    gc.disable()
+                    try:
+                        all_widgets = app_instance.topLevelWidgets()
+                    finally:
+                        if gc_was_enabled:
+                            gc.enable()
                     debug_print(f"Total topLevelWidgets: {len(all_widgets)}")
                     main_window = None
                     for i, widget in enumerate(all_widgets):
