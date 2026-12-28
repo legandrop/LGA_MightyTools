@@ -6,10 +6,12 @@
 #include <QPointer>
 
 class OpenInNukeXPanel;
+class QTimer;
 
 // El objeto vivo de Open in NukeX.
 //
-// Sin nada residente en Windows (plan 4.3): start()/stop() no registran ni un timer. El escaneo
+// Sin nada residente en Windows (plan 4.3): start() solo deja, al arrancar la app, un timer de una vez
+// que avisa si el Nuke Bridge instalado es mas viejo que el embebido. El escaneo
 // de versiones de Nuke (NukeScanner) lo dispara OpenInNukeXPanel al construirse, no start(): "el
 // escaneo arranca al construir el panel", nunca al prender el modulo.
 //
@@ -40,6 +42,9 @@ public:
     QWidget *createCaptureWidget(const QString &state, QWidget *parent) override;
 
 private:
+    void notifyOutdatedBridge();
+
+    QTimer *m_bridgeNoticeTimer = nullptr; ///< una sola vez al arrancar la app; hijo de este objeto
     QString m_pendingCaptureState;      ///< aplicado recien cuando createPanel() construye el panel
     QPointer<OpenInNukeXPanel> m_panel; ///< el mismo que devuelve createPanel(), sin dueño
 };

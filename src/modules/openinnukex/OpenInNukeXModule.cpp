@@ -15,7 +15,13 @@
 #endif
 
 #include <QDialog>
+#include <QTimer>
 #include <QWidget>
+
+namespace {
+// Despues de arrancar: el aviso no compite con el resto del inicio de sesion.
+constexpr int kBridgeNoticeDelayMs = 8000;
+} // namespace
 
 OpenInNukeXModule::OpenInNukeXModule(ModuleContext &context)
     : Module(context)
@@ -24,13 +30,36 @@ OpenInNukeXModule::OpenInNukeXModule(ModuleContext &context)
 
 void OpenInNukeXModule::start()
 {
-    // Nada residente en Windows (plan 4.3): ni atajos, ni hooks, ni timers. El escaneo de
-    // versiones y la lectura de estado del bridge corren recien cuando se abre el panel
-    // (OpenInNukeXPanel se construye recien en createPanel()).
+    // Nada residente en Windows (plan 4.3): ni atajos, ni hooks, ni timers que se repitan. El escaneo
+    // de versiones corre recien cuando se abre el panel (OpenInNukeXPanel se construye en createPanel()).
+    //
+    // Lo unico al arrancar la app: mirar UNA vez si el bridge instalado quedo viejo. Actualizar la app
+    // no actualiza lo que ya esta en la .nuke, y el chip del panel solo lo ve quien entra. Si la
+    // herramienta la prende el usuario, el panel ya esta a la vista: no hace falta avisar.
+    if (context().startingWithApp() && !context().automatedRun() && !context().captureMode()) {
+        m_bridgeNoticeTimer = new QTimer(this);
+        m_bridgeNoticeTimer->setSingleShot(true);
+        connect(m_bridgeNoticeTimer, &QTimer::timeout, this, &OpenInNukeXModule::notifyOutdatedBridge);
+        m_bridgeNoticeTimer->start(kBridgeNoticeDelayMs);
+    }
+}
+
+void OpenInNukeXModule::notifyOutdatedBridge()
+{
+    // Nunca delete: corre adentro del timeout de ese mismo timer.
+    m_bridgeNoticeTimer->deleteLater();
+    m_bridgeNoticeTimer = nullptr;
+    OpenInNukeXMessage notice;
+    if (OpenInNukeXMessages::outdatedBridgeNotice(NukeBridge::inspect(NukeBridge::currentNukeDirectory()), &notice)) {
+        // El click en el aviso abre el panel de esta herramienta, donde esta Reinstall.
+        context().notify(notice.title, notice.text, ModuleContext::NoticeIcon::Warning, 0);
+    }
 }
 
 void OpenInNukeXModule::stop()
 {
+    delete m_bridgeNoticeTimer;
+    m_bridgeNoticeTimer = nullptr;
     // Idempotente y simetrico con start(). Lo apagado no consume: los resultados pendientes se descartan y
     // OpenInNukeXOperations se destruye ahora, o al terminar lo que tenga en curso.
     OpenInNukeXOperations::shutdownIfIdle();
@@ -47,6 +76,11 @@ ModuleStatus OpenInNukeXModule::status() const
         if (m_pendingCaptureState == QStringLiteral("old-client")) {
             result.tone = ModuleTone::Attention;
             result.text = I18n::tr("Old client still installed");
+            return result;
+        }
+        if (m_pendingCaptureState == QStringLiteral("bridge-update")) {
+            result.tone = ModuleTone::Attention;
+            result.text = I18n::tr("Bridge outdated");
             return result;
         }
         const bool associated = m_pendingCaptureState != QStringLiteral("first-time");
@@ -68,13 +102,17 @@ ModuleStatus OpenInNukeXModule::status() const
     const bool associated = false;
 #endif
 
+    const NukeBridge::Status bridge = NukeBridge::inspect(NukeBridge::currentNukeDirectory());
     if (!associated) {
         result.tone = ModuleTone::Attention;
         result.text = I18n::tr("Not associated");
-    } else if (!NukeBridge::inspect(NukeBridge::currentNukeDirectory()).installed()) {
+    } else if (!bridge.installed()) {
         // La herramienta necesita las dos cosas: la asociacion y el bridge dentro de Nuke (Lega, 2026-10-02).
         result.tone = ModuleTone::Attention;
         result.text = I18n::tr("Bridge missing");
+    } else if (NukeBridge::chipState(bridge) == NukeBridge::ChipState::UpdateAvailable) {
+        result.tone = ModuleTone::Attention;
+        result.text = I18n::tr("Bridge outdated");
     } else {
         result.tone = ModuleTone::Active;
         result.text = I18n::tr("Associated");

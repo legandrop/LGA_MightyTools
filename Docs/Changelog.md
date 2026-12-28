@@ -1,5 +1,10 @@
 # Changelog — LGA Mighty Tools
 
+v1.56:
+
+Open in NukeX, aviso de plugin viejo (Lega, 28/12: «¿por qué esto no me aparece como que necesita update?»). Actualizar la app no actualiza el Nuke Bridge que ya está en la `.nuke`: sólo lo decía el chip del panel, y quien no entraba ahí seguía con el plugin viejo (el 1.85 podía tirar a Nuke). Ahora, 8 segundos después de arrancar la app, el módulo compara una sola vez la versión instalada con la embebida y, si es menor, manda un aviso del sistema con las dos versiones; el click abre el panel, donde está Reinstall. Se repite en cada arranque hasta actualizar. No avisa sin bridge, con versión desconocida o más nueva, ni si la herramienta la prende el usuario. La fila de la barra lateral dice «Bridge outdated» en atención. Self-test nuevo: `testOutdatedBridgeNotice`. Además, los textos en castellano de la app escriben «click».
+[ Open in NukeX - Avisa al arrancar si el plugin de Nuke quedo viejo ]
+
 v1.55:
 
 Open in NukeX, plugin de Nuke 1.86 (Lega, 28/12: Nuke se cerraba al abrir proyectos). El proyecto terminaba de abrir y Nuke se caía al traer su ventana al frente. Con otra app adelante, el plugin pide `QApplication.topLevelWidgets()`, y PySide arma esa lista ventana por ventana: si en el medio corría el recolector de Python y destruía una ventana descartada (Easy Navigate, del ToolPack Layout, deja una en cada apertura), la lista quedaba con un puntero muerto (access violation en `PySide::getWrapperForQObject`). Ahora el recolector se pausa solo mientras se arma la lista. Medido con NukeX 17 en un escritorio oculto, simulando que Nuke no está adelante: la 1.85 se cayó en las 6 corridas, tras 1 a 5 aperturas; la 1.86 instalada hizo 83 aperturas sin caerse. El plugin se actualiza desde el panel de Open in NukeX.

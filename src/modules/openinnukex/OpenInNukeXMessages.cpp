@@ -132,6 +132,18 @@ OpenInNukeXMessage bridgeExported(const QString &path)
             OpenInNukeXMessage::Icon::Information};
 }
 
+bool outdatedBridgeNotice(const NukeBridge::Status &status, OpenInNukeXMessage *notice)
+{
+    if (NukeBridge::chipState(status) != NukeBridge::ChipState::UpdateAvailable) {
+        return false;
+    }
+    *notice = {I18n::tr("Update the Nuke plugin"),
+               I18n::tr("Nuke is using Nuke Bridge v%1 and this app brings v%2. Click here, press Reinstall and restart Nuke.")
+                   .arg(status.installedVersion, NukeBridge::bundledVersion()),
+               OpenInNukeXMessage::Icon::Warning};
+    return true;
+}
+
 OpenInNukeXMessage bridgeError(NukeBridge::Error error)
 {
     const QString title = I18n::tr("Could not install the Nuke Bridge");

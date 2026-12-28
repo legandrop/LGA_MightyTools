@@ -48,6 +48,9 @@ OpenInNukeXMessage runningFromBuildFolder();                // Apply desde un ar
 // ---- Nuke Bridge (Install, Export) ----------------------------------------------------------
 OpenInNukeXMessage bridgeInstalled(const QString &path);    // Install exitoso
 OpenInNukeXMessage bridgeExported(const QString &path);     // Export exitoso
+// Aviso del sistema al arrancar la app: true (y arma `notice`) solo si el bridge instalado es MENOR que
+// el embebido. Sin bridge, con version desconocida o igual/mas nueva no avisa. Texto plano: es un toast.
+bool outdatedBridgeNotice(const NukeBridge::Status &status, OpenInNukeXMessage *notice);
 // Traduce el codigo de NukeBridge::Error al mensaje de la tabla. None no deberia llegar aca
 // (no es un error); si llega, devuelve un mensaje generico.
 OpenInNukeXMessage bridgeError(NukeBridge::Error error);

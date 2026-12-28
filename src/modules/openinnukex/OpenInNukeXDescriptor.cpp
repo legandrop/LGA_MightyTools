@@ -301,6 +301,36 @@ void testBridgeChipState(const std::function<void(bool, const QString &)> &check
           QStringLiteral("chip: version no numerica -> Installed, unknown version"));
 }
 
+// El aviso al arrancar la app: solo con un bridge instalado MENOR que el embebido.
+void testOutdatedBridgeNotice(const std::function<void(bool, const QString &)> &check)
+{
+    NukeBridge::Status status;
+    OpenInNukeXMessage notice;
+    check(!OpenInNukeXMessages::outdatedBridgeNotice(status, &notice), QStringLiteral("aviso: sin bridge no avisa"));
+
+    status.filesPresent = true;
+    status.pathRegistered = true;
+    check(!OpenInNukeXMessages::outdatedBridgeNotice(status, &notice), QStringLiteral("aviso: version desconocida no avisa"));
+    status.installedVersion = NukeBridge::bundledVersion();
+    check(!OpenInNukeXMessages::outdatedBridgeNotice(status, &notice), QStringLiteral("aviso: al dia no avisa"));
+    status.installedVersion = NukeBridge::bundledVersion() + QStringLiteral(".1");
+    check(!OpenInNukeXMessages::outdatedBridgeNotice(status, &notice), QStringLiteral("aviso: uno mas nuevo no avisa"));
+    check(notice.title.isEmpty(), QStringLiteral("aviso: sin aviso no se arma ningun texto"));
+
+    // Instalado de verdad en una carpeta temporal y bajado de version, como queda al actualizar la app.
+    QTemporaryDir tmp;
+    QString detail;
+    check(NukeBridge::install(tmp.path(), &detail, true) == NukeBridge::Error::None,
+          QStringLiteral("aviso: bridge de prueba instalado (detalle: %1)").arg(detail));
+    QFile version(QDir(tmp.path()).filePath(NukeBridge::pluginFolderName() + QStringLiteral("/VERSION")));
+    check(version.open(QIODevice::WriteOnly | QIODevice::Truncate) && version.write("1.85\n") == 5,
+          QStringLiteral("aviso: VERSION bajado a 1.85"));
+    version.close();
+    check(OpenInNukeXMessages::outdatedBridgeNotice(NukeBridge::inspect(tmp.path()), &notice)
+              && notice.text.contains(QStringLiteral("v1.85")) && notice.text.contains(QLatin1Char('v') + NukeBridge::bundledVersion()),
+          QStringLiteral("aviso: con la 1.85 instalada avisa y nombra las dos versiones"));
+}
+
 void testNukeXPath(const std::function<void(bool, const QString &)> &check)
 {
     // SIEMPRE una ruta temporal propia: nunca se toca el nukeXpath.txt real de la maquina.
@@ -478,6 +508,7 @@ ModuleDescriptor openInNukeXDescriptor()
         testBridgeSourceRepoGuard(check);
         testAutomatedRunNeverPublishesRegistry(check);
         testBridgeChipState(check);
+        testOutdatedBridgeNotice(check);
         testNukeXPath(check);
         testEmbeddedPayload(check);
 #ifdef Q_OS_WIN
