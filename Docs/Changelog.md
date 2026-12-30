@@ -2,6 +2,9 @@
 
 v1.56:
 
+Mac, empaquetado: un envío a Apple que se cortaba dejaba un DMG sin notarizar, con un aviso perdido en el log y código 0. `notarize.sh` tomaba un mensaje de error como id del envío: no reintentaba y decía que Apple lo había rechazado. Ahora reenvía lo que se cortó y, si Apple ya lo recibió, vuelve a esperar ese envío. `deploy.sh` instala la app igual, pero termina con error y nombra los archivos sin notarizar; al publicar, corta. `release.conf` exige la notarización. Piezas de la Base (v0.201), probadas con un `notarytool` de mentira; falta verlo con un envío real.
+[ Mac - Un paquete que Apple no notarizó termina con error ]
+
 Window Layouts en Windows podía perder la ventana de otra app en -32000, donde Windows guarda las minimizadas (visto el 28/12 con FileManager S3; no está probado que haya sido este atajo). Al restaurarse, una ventana deja de figurar minimizada un instante antes de volver a su lugar y, si la app está trabada, ese instante dura. `moveForeground()` tomaba ese rectángulo como posición original, medía mal los márgenes, el movimiento no coincidía y la «devolvía» a -32000, ya como posición normal. Ahora se rechaza, con un aviso, toda ventana que no toca ningún monitor, antes de moverla y otra vez al medir los márgenes; así nunca se la devuelve a un lugar así. Prueba nueva, `--ui-probe window-placement`, con una ventana propia que tarda en restaurarse: sin la protección termina en -32000; con ella vuelve a su lugar. También cubre una ventana común, una maximizada y una con tamaño mínimo.
 [ Window Layouts - Nunca deja una ventana fuera de los monitores ]
 

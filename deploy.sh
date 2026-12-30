@@ -388,17 +388,19 @@ fi
 
 # Notarizacion (tools/macos/notarize.sh, pieza canonica): primero el .app, asi el ticket queda abrochado
 # adentro del ZIP y del DMG; despues el DMG, que es lo que baja el usuario. Sin eso Gatekeeper no deja
-# abrir la app en otra Mac sin el `xattr`. Un rechazo de Apple corta una publicacion; en un build local
-# avisa y sigue.
+# abrir la app en otra Mac sin el `xattr`. Si Apple no notariza, una publicacion corta aca. Un build local
+# sigue (la app se instala igual) y el script termina con error, nombrando los archivos.
 NOTARIZED=false
+NOTARIZE_FAILED=false
 notarize_or_warn() {  # <ruta>; 0 = notarizado
     local rc=0
     bash ./tools/macos/notarize.sh "$1" || rc=$?
     [ $rc -eq 0 ] && return 0
     if [ "$PUBLISH" = "true" ]; then
-        echo "ERROR: no se publica un release sin notarizar (notarize.sh salio con $rc)."
+        echo "ERROR: $(basename "$1") quedo sin notarizar (ver arriba): no se publica."
         exit 1
     fi
+    NOTARIZE_FAILED=true
     echo "AVISO: $(basename "$1") sale SIN notarizar: en otra Mac va a pedir el 'xattr'."
     return 1
 }
@@ -500,6 +502,20 @@ if [ "$INSTALL" = "true" ]; then
     INSTALL_ARGS=(--dest "$INSTALL_DIR")
     [ "$OPEN_AFTER" = "false" ] && INSTALL_ARGS+=(--no-open)
     bash "./tools/macos/install_to_applications.sh" "deploy/$APP_NAME.app" "${INSTALL_ARGS[@]}" || exit 1
+fi
+
+# Si fallo el .app, salen sin notarizar el ZIP y el DMG; si fallo solo el DMG, el ZIP esta bien.
+if [ "$NOTARIZE_FAILED" = "true" ]; then
+    echo ""
+    echo "ERROR: Apple NO notarizo estos archivos (ver arriba). No mandarlos ni publicarlos:"
+    if [ "$CREATE_ZIP" = "true" ] && [ "$NOTARIZED" = "false" ]; then echo "  deploy/$ZIP_NAME"; fi
+    if [ "$CREATE_DMG" = "true" ]; then echo "  deploy/$DMG_NAME"; fi
+    if [ "$NOTARIZED" = "true" ]; then
+        echo "Para reenviar el DMG sin recompilar: bash tools/macos/notarize.sh \"deploy/$DMG_NAME\""
+    else
+        echo "Hay que repetir el deploy. Para usarla solo en esta Mac: --no-notarize."
+    fi
+    exit 1
 fi
 
 if [ "$PUBLISH_FAILED" = "true" ]; then
